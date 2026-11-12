@@ -215,8 +215,6 @@ class ProductNormalizer
         $lineItem = [
             'product_ref' => $productRef,
             'sku_ref' => $skuRef,
-            'mp_id' => (string) ($marketplaceId ?: $productId),
-            'id' => (string) ($skuId ?: $productId),
             'quantity' => $quantity,
         ];
 

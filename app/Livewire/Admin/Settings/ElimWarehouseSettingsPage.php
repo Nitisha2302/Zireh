@@ -25,13 +25,15 @@ class ElimWarehouseSettingsPage extends Component
 
     public string $area = '';
 
+    public string $town = '';
+
     public function mount(): void
     {
         $raw = SettingHelper::get(ElimWarehouseAddress::SETTING_KEY);
         $address = is_string($raw) ? json_decode($raw, true) : $raw;
 
         if (! is_array($address)) {
-            return;
+            $address = ElimWarehouseAddress::DEFAULT_RECEIVER_ADDRESS;
         }
 
         $this->name = (string) ($address['name'] ?? '');
@@ -41,6 +43,7 @@ class ElimWarehouseSettingsPage extends Component
         $this->province = (string) ($address['province'] ?? '');
         $this->city = (string) ($address['city'] ?? '');
         $this->area = (string) ($address['area'] ?? '');
+        $this->town = (string) ($address['town'] ?? '');
     }
 
     public function save(): void
@@ -53,19 +56,21 @@ class ElimWarehouseSettingsPage extends Component
             'province' => ['required', 'string', 'max:120'],
             'city' => ['required', 'string', 'max:120'],
             'area' => ['required', 'string', 'max:120'],
+            'town' => ['nullable', 'string', 'max:120'],
         ]);
 
         Setting::updateOrCreate(
             ['key' => ElimWarehouseAddress::SETTING_KEY],
-            ['value' => json_encode([
+            ['value' => json_encode(ElimWarehouseAddress::normalize([
                 'name' => $this->name,
                 'phone' => $this->phone,
                 'mobile' => $this->mobile,
-                'address' => $this->address,
                 'province' => $this->province,
                 'city' => $this->city,
                 'area' => $this->area,
-            ], JSON_UNESCAPED_UNICODE)]
+                'town' => $this->town,
+                'address' => $this->address,
+            ]), JSON_UNESCAPED_UNICODE)]
         );
 
         SettingHelper::clearCache();

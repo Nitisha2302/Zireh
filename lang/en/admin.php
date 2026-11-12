@@ -901,6 +901,7 @@ return [
     'mobile' => 'Mobile',
     'province' => 'Province',
     'area' => 'Area',
+    'town' => 'Town / Street',
     'yes' => 'Yes',
     'no' => 'No',
     'back_to_platform' => 'Back to Platform',

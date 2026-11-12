@@ -29,7 +29,7 @@ class TaobaoOrderService
         $items = $this->itemsForCheckout($item);
 
         $context = $this->checkoutService->resolveContext($user, $options);
-        $payload = $this->buildOrderPayload($items, $options);
+        $payload = $this->buildPreviewPayload($items);
         $previewResponse = $this->checkoutService->callPreview($payload);
         $parsed = $this->checkoutService->parsePreviewResponse($previewResponse);
 
@@ -58,8 +58,7 @@ class TaobaoOrderService
         $items = $this->itemsForCheckout($item);
 
         $context = $this->checkoutService->resolveContext($user, $options);
-        $payload = $this->buildOrderPayload($items, $options);
-        $previewResponse = $this->checkoutService->callPreview($payload);
+        $previewResponse = $this->checkoutService->callPreview($this->buildPreviewPayload($items));
         $parsed = $this->checkoutService->parsePreviewResponse($previewResponse);
 
         if ($this->checkoutService->hasUnavailableCartItems($parsed)) {
@@ -68,7 +67,7 @@ class TaobaoOrderService
             ]);
         }
 
-        $createResponse = $this->checkoutService->callCreate($payload, $parsed);
+        $createResponse = $this->checkoutService->callCreate($this->buildCreatePayload($items, $options), $parsed);
 
         if (($createResponse['status'] ?? null) === 'unknown') {
             throw ValidationException::withMessages([
@@ -129,9 +128,12 @@ class TaobaoOrderService
         return collect([$item]);
     }
 
-    protected function buildOrderPayload($items, array $options): array
+    /**
+     * Body for Elim `POST /v1/orders/preview`: platform, receiver_address, line_items only.
+     */
+    protected function buildPreviewPayload($items): array
     {
-        $payload = [
+        return [
             'platform' => 'taobao',
             'receiver_address' => ElimWarehouseAddress::get(),
             'line_items' => $items->map(fn (UserCartItem $item): array => $this->normalizer->toElimLineItem(
@@ -144,6 +146,14 @@ class TaobaoOrderService
                 is_array($item->product_snapshot) ? $item->product_snapshot : null
             ))->values()->all(),
         ];
+    }
+
+    /**
+     * Body for Elim `POST /v1/orders`: preview body plus optional order-creation fields.
+     */
+    protected function buildCreatePayload($items, array $options): array
+    {
+        $payload = $this->buildPreviewPayload($items);
 
         foreach (['remark', 'promotion_id', 'preview_token', 'idempotency_key', 'client_order_id'] as $optionalField) {
             if (! empty($options[$optionalField]) && is_string($options[$optionalField])) {

@@ -34,7 +34,8 @@ it('returns china warehouse details from public api without authentication', fun
         ->assertJsonPath('data.address', '广州市天河区体育西路123号')
         ->assertJsonPath('data.province', '广东省')
         ->assertJsonPath('data.city', '广州市')
-        ->assertJsonPath('data.area', '天河区');
+        ->assertJsonPath('data.area', '天河区')
+        ->assertJsonPath('data.town', '');
 
     $this->getJson('/api/v1/public/china-warehouse')
         ->assertOk()

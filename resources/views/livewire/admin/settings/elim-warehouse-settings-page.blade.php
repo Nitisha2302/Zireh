@@ -27,20 +27,25 @@
                         <input type="text" class="form-control @error('address') is-invalid @enderror" wire:model="address">
                         @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">{{ __('admin.province') }}</label>
                         <input type="text" class="form-control @error('province') is-invalid @enderror" wire:model="province">
                         @error('province') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">{{ __('admin.city') }}</label>
                         <input type="text" class="form-control @error('city') is-invalid @enderror" wire:model="city">
                         @error('city') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">{{ __('admin.area') }}</label>
                         <input type="text" class="form-control @error('area') is-invalid @enderror" wire:model="area">
                         @error('area') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">{{ __('admin.town') }}</label>
+                        <input type="text" class="form-control @error('town') is-invalid @enderror" wire:model="town">
+                        @error('town') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
                 </div>
                 <div class="mt-4">

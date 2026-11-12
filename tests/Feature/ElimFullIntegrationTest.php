@@ -453,6 +453,107 @@ it('parses official Elim preview fields and forwards preview_token, product_ref,
     expect((float) $createdOrder->customer_total_cny)->toBe(225.0);
 });
 
+it('sends the exact Elim preview body with platform, receiver_address (incl. town) and minimal line_items', function () {
+    Setting::create([
+        'key' => ElimWarehouseAddress::SETTING_KEY,
+        'value' => json_encode(ElimWarehouseAddress::DEFAULT_RECEIVER_ADDRESS, JSON_UNESCAPED_UNICODE),
+    ]);
+
+    $customer = User::factory()->create();
+
+    $warehouse = Warehouse::create([
+        'warehouse_name' => 'Dushanbe Hub',
+        'warehouse_code' => 'DUS-PREV',
+        'contact_person' => 'Manager',
+        'contact_number' => '+992900000000',
+        'country' => 'Tajikistan',
+        'state' => 'Dushanbe',
+        'city' => 'Dushanbe',
+        'address' => 'Main Street 1',
+        'latitude' => 38.5598,
+        'longitude' => 68.7870,
+        'status' => Warehouse::STATUS_ACTIVE,
+    ]);
+
+    $shippingMethod = ShippingMethod::create([
+        'name' => 'Road Express',
+        'code' => 'road_express',
+        'volumetric_divisor' => 5000,
+        'minimum_charge' => 50,
+        'is_active' => true,
+    ]);
+
+    $customer->forceFill(['warehouse_id' => $warehouse->id])->save();
+
+    $cartItem = UserCartItem::create([
+        'user_id' => $customer->id,
+        'platform' => '1688',
+        'product_id' => '954712274438',
+        'marketplace_id' => '954712274438',
+        'sku_id' => 'internal_sku_1',
+        'quantity' => 1,
+        'unit_price' => 48,
+        'final_amount_tjs' => 100,
+        'product_snapshot' => [
+            'title' => 'Toy',
+            'sku' => ['spec_id' => 'ff1a301d352f3e3034db99c6e6fe5967'],
+        ],
+        'synced_at' => now(),
+    ]);
+
+    Http::fake([
+        'https://openapi.elim.asia/v1/orders/preview' => Http::response([
+            'success' => true,
+            'data' => [
+                'total_product_amount' => 48,
+                'total_post_fee' => 5,
+                'total_amount' => 53,
+                'preview_token' => 'prev_tok_exact',
+                'unavailable_items' => [],
+            ],
+        ], 200),
+    ]);
+
+    Sanctum::actingAs($customer);
+
+    $this->postJson('/api/v1/auth/1688/cart/preview', [
+        'cart_item_id' => $cartItem->id,
+        'shipping_method_id' => $shippingMethod->id,
+        'payment_method' => 'wallet',
+        'remark' => 'should not be sent to preview',
+    ])->assertOk()
+        ->assertJsonPath('data.preview_token', 'prev_tok_exact');
+
+    Http::assertSent(function ($request) {
+        if ($request->url() !== 'https://openapi.elim.asia/v1/orders/preview') {
+            return false;
+        }
+
+        // Loose comparison: price is sent as JSON number 48.0, numerically equal to 48.
+        return $request->data() == [
+            'platform' => 'alibaba',
+            'receiver_address' => [
+                'name' => 'Shamshod',
+                'phone' => '19558476800',
+                'mobile' => '15214704944',
+                'province' => '浙江省',
+                'city' => '金华市',
+                'area' => '义乌市',
+                'town' => '后宅街道',
+                'address' => '群英路4号多乐玩具厂内3号楼1楼',
+            ],
+            'line_items' => [
+                [
+                    'product_ref' => '954712274438',
+                    'sku_ref' => 'ff1a301d352f3e3034db99c6e6fe5967',
+                    'quantity' => 1,
+                    'price' => 48,
+                ],
+            ],
+        ];
+    });
+});
+
 it('supports request-payment, cancel-payment-request with wallet refund, payment detail, refresh, and logistics for 1688 and Taobao', function () {
     $customer = User::factory()->create();
     UserWallet::create(['user_id' => $customer->id, 'balance' => 500.00, 'currency' => 'TJS']);

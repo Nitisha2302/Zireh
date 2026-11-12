@@ -28,6 +28,7 @@ class ChinaWarehouseController extends ApiController
             'province' => (string) ($address['province'] ?? ''),
             'city' => (string) ($address['city'] ?? ''),
             'area' => (string) ($address['area'] ?? ''),
+            'town' => (string) ($address['town'] ?? ''),
         ], __('api.china_warehouse_fetched'));
     }
 }

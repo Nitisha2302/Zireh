@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 $publicCatalogRoutes = require __DIR__.'/api/public-catalog.php';
 
 Route::prefix('v1')->group(function () use ($publicCatalogRoutes) {
-    // Guest browsing — no Bearer token required.
+    // Guest browsing — no Bearer token required. 3c256787b3e7000406db79e22391a2bce77e48d4
     $publicCatalogRoutes();
 
     // Preferred prefix for mobile guest mode.
