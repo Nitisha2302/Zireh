@@ -3,6 +3,7 @@
 use App\Models\Platform;
 use App\Models\PlatformSlider;
 use App\Models\Warehouse;
+use App\Support\Elim\ElimApiConfig;
 use Database\Seeders\OrderStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -13,8 +14,13 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     $this->seed(OrderStatusSeeder::class);
 
-    config(['services.elim.base_url' => 'https://openapi.elim.asia']);
+    config([
+        'services.elim.base_url' => 'https://openapi.elim.asia',
+        'services.elim.api_key' => null,
+    ]);
+    Cache::forget(ElimApiConfig::CACHE_KEY);
     Cache::put('elim:auth:access_token', 'test-elim-token', 3600);
+    Http::preventStrayRequests();
 });
 
 it('allows guest access to platform catalog routes without token', function () {
@@ -53,14 +59,15 @@ it('allows guest access to platform catalog routes without token', function () {
 
 it('allows guest access to product listing and detail without token', function () {
     Http::fake([
-        'https://openapi.elim.asia/v1/products/search' => Http::response([
+        'https://openapi.elim.asia/v2/products/search' => Http::response([
             'items' => [
-                ['id' => '1001', 'title' => 'Guest Product', 'price' => 10],
+                ['id' => '00001MIID_A', 'mi_id' => '00001MIID_A', 'title' => 'Guest Product', 'price' => 10],
             ],
             'paginate' => ['total' => 1, 'current' => 1, 'size' => 20],
         ], 200),
-        'https://openapi.elim.asia/v1/products/find' => Http::response([
-            'id' => '1001',
+        'https://openapi.elim.asia/v2/products/find' => Http::response([
+            'id' => '00001MIID_A',
+            'mi_id' => '00001MIID_A',
             'title' => 'Guest Product',
             'price' => 10,
         ], 200),
@@ -74,20 +81,32 @@ it('allows guest access to product listing and detail without token', function (
         ->assertOk()
         ->assertJsonPath('success', true);
 
-    $this->getJson('/api/v1/public/taobao/products/1001?lang=en')
+    $this->getJson('/api/v1/public/taobao/products/00001MIID_A?lang=en')
         ->assertOk()
-        ->assertJsonPath('data.id', '1001');
+        ->assertJsonPath('data.id', '00001MIID_A');
 
+    // Spec: Taobao `id` is the mi_id, sent as-is (no item.htm?id= link, which Elim rejects).
     Http::assertSent(function ($request): bool {
-        if (! str_ends_with($request->url(), '/v1/products/find')) {
+        if (! str_ends_with($request->url(), '/v2/products/find')) {
             return false;
         }
 
         $payload = $request->data();
 
-        return ($payload['id'] ?? null) === 'https://item.taobao.com/item.htm?id=1001'
+        return ($payload['id'] ?? null) === '00001MIID_A'
             && ($payload['platform'] ?? null) === 'taobao';
     });
+});
+
+it('rejects numeric taobao item ids locally because elim requires mi_id', function () {
+    Http::fake();
+
+    $this->getJson('/api/v1/public/taobao/products/650436686182?lang=en')
+        ->assertUnprocessable()
+        ->assertJsonPath('success', false)
+        ->assertJsonPath('message', __('api.taobao_mi_id_required'));
+
+    Http::assertNothingSent();
 });
 
 it('allows guest access to active warehouses without token', function () {

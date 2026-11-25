@@ -22,6 +22,7 @@ use App\Support\Elim\ElimApiConfig;
 use App\Support\Elim\ElimWarehouseAddress;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OrderCheckoutService
@@ -108,17 +109,149 @@ class OrderCheckoutService
             $payload['preview_token'] = $parsedPreview['preview_token'];
         }
 
+        $payload = $this->orderCreatePayload($payload);
+
         if ($this->isDemoMode() || $this->isLocalCheckoutPlatform($payload)) {
             return $this->demoCheckout->create($payload, $parsedPreview);
         }
 
         try {
-            return $this->elimClient->post('/v1/orders', $payload);
+            $response = $this->elimClient->post('/v1/orders', $payload);
         } catch (ElimRequestException $exception) {
             throw ValidationException::withMessages([
                 'checkout' => [$exception->getMessage()],
             ]);
         }
+
+        return $this->ensureCreatedOrderId($response, $payload);
+    }
+
+    /**
+     * Spec: POST /v1/orders answers `201 Order create request accepted` — creation may be asynchronous and the
+     * body may not carry the ORD id yet. Resolve it via GET /v1/orders?client_order_id=… before anything is
+     * persisted or charged. If it still cannot be resolved, stop with `order_create_unknown` (no wallet charge;
+     * the stable idempotency_key makes a retry safe).
+     */
+    protected function ensureCreatedOrderId(array $response, array $payload): array
+    {
+        if ($this->extractElimOrderId($response) !== null) {
+            return $response;
+        }
+
+        $clientOrderId = $payload['client_order_id'] ?? null;
+        $orderId = is_string($clientOrderId) && $clientOrderId !== ''
+            ? $this->lookupOrderIdByClientOrderId($clientOrderId)
+            : null;
+
+        if ($orderId === null) {
+            Log::warning('Elim accepted the order but no ORD id could be resolved.', [
+                'client_order_id' => $clientOrderId,
+                'idempotency_key' => $payload['idempotency_key'] ?? null,
+                'response' => $response,
+            ]);
+
+            throw ValidationException::withMessages([
+                'checkout' => [__('api.order_create_unknown')],
+            ]);
+        }
+
+        if (is_array($response['data'] ?? null)) {
+            $response['data']['id'] = $orderId;
+        } else {
+            $response['id'] = $orderId;
+        }
+
+        return $response;
+    }
+
+    protected function lookupOrderIdByClientOrderId(string $clientOrderId): ?string
+    {
+        $attempts = max(1, (int) config('services.elim.create_lookup_attempts', 3));
+        $sleepMs = max(0, (int) config('services.elim.create_lookup_sleep_ms', 700));
+
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            try {
+                $list = $this->elimOrders->listOrders(['client_order_id' => $clientOrderId, 'size' => 5]);
+            } catch (ElimRequestException) {
+                $list = [];
+            }
+
+            foreach ($this->elimOrders->extractOrderItems($list) as $item) {
+                $matchesClient = ! isset($item['client_order_id']) || (string) $item['client_order_id'] === $clientOrderId;
+                $id = $this->extractElimOrderId($item);
+
+                if ($matchesClient && $id !== null) {
+                    return $id;
+                }
+            }
+
+            if ($attempt < $attempts && $sleepMs > 0) {
+                usleep($sleepMs * 1000);
+            }
+        }
+
+        return null;
+    }
+
+    public function extractElimOrderId(array $payload): ?string
+    {
+        $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+
+        foreach (['id', 'order_id', 'internal_order_id'] as $key) {
+            foreach ([$data, $payload] as $source) {
+                $value = $source[$key] ?? null;
+
+                if (is_scalar($value) && (string) $value !== '') {
+                    return (string) $value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Stable client reference sent with every create; documented as a filter on GET /v1/orders, which lets us
+     * find an asynchronously created order.
+     *
+     * @param  Collection<int, UserCartItem>  $items
+     * @param  list<array<string, mixed>>  $lineItems
+     */
+    public function clientOrderId(string $platform, Collection $items, array $lineItems): string
+    {
+        return 'cargo-ord-'.substr($this->idempotencyKey($platform, $items, $lineItems), strlen('cargo-'), 200);
+    }
+
+    /**
+     * Stable key for Elim `POST /v1/orders` so HTTP retries never create duplicate orders.
+     * Same cart line(s) + same product/SKU/qty/price always produce the same key.
+     *
+     * @param  Collection<int, UserCartItem>  $items
+     * @param  list<array<string, mixed>>  $lineItems
+     */
+    public function idempotencyKey(string $platform, Collection $items, array $lineItems): string
+    {
+        $userId = (string) ($items->first()?->user_id ?? '0');
+        $cartItemIds = $items->pluck('id')->sort()->implode('_');
+        $fingerprint = substr(sha1($platform.'|'.json_encode($lineItems)), 0, 16);
+
+        return substr("cargo-{$platform}-{$userId}-{$cartItemIds}-{$fingerprint}", 0, 255);
+    }
+
+    /**
+     * Order keys as in the Elim `OrdersController_createOrder_v1` spec; extra keys are kept at the end.
+     */
+    protected function orderCreatePayload(array $payload): array
+    {
+        $ordered = [];
+
+        foreach (['platform', 'receiver_address', 'line_items', 'preview_token', 'idempotency_key', 'remark', 'promotion_id'] as $key) {
+            if (array_key_exists($key, $payload)) {
+                $ordered[$key] = $payload[$key];
+            }
+        }
+
+        return $ordered + $payload;
     }
 
     public function parsePreviewResponse(array $response): array
@@ -393,6 +526,20 @@ class OrderCheckoutService
                     'elim_wallet' => [__('api.elim_purchasing_wallet_insufficient')],
                     'deficit' => [(string) $payload['deficit']],
                     'required' => [(string) $payload['required']],
+                ]);
+            }
+
+            if ($this->elimOrders->isUnderReviewError($exception)) {
+                throw ValidationException::withMessages([
+                    'payment' => [__('api.elim_payment_under_review')],
+                ]);
+            }
+
+            if ($paymentMode === ElimApiConfig::PAYMENT_MODE_CONFIRM && $this->elimOrders->isUnsupportedEndpointError($exception)) {
+                Log::warning('Elim /confirm endpoint is not available (it is not in the official docs). Switch the Elim payment mode to "request" in admin settings.', [
+                    'order_id' => $order->id,
+                    'elim_order_id' => $order->elim_order_id,
+                    'status' => $exception->getCode(),
                 ]);
             }
 

@@ -173,6 +173,11 @@ new class extends Component {
                             <div>{{ __('admin.elim_api_logs') }}</div>
                         </a>
                     </li>
+                    <li class="menu-item {{ request()->routeIs('admin.settings.elim-orders') ? 'active' : '' }}">
+                        <a href="{{ route('admin.settings.elim-orders') }}" class="menu-link">
+                            <div>{{ __('admin.elim_orders') }}</div>
+                        </a>
+                    </li>
                     <li class="menu-item {{ request()->routeIs('admin.settings.rapid-api-logs.*') ? 'active' : '' }}">
                         <a href="{{ route('admin.settings.rapid-api-logs.index') }}" class="menu-link">
                             <div>{{ __('admin.rapid_api_logs') }}</div>

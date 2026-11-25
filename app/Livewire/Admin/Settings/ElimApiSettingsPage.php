@@ -28,7 +28,7 @@ class ElimApiSettingsPage extends Component
 
     public string $elim_webhook_id = '';
 
-    public string $elim_payment_mode = ElimApiConfig::PAYMENT_MODE_CONFIRM;
+    public string $elim_payment_mode = ElimApiConfig::PAYMENT_MODE_REQUEST;
 
     public bool $passwordConfigured = false;
 
@@ -43,6 +43,12 @@ class ElimApiSettingsPage extends Component
 
     /** @var array<string, mixed>|null */
     public ?array $purchasingWallet = null;
+
+    public string $current_elim_password = '';
+
+    public string $new_elim_password = '';
+
+    public string $new_elim_password_confirmation = '';
 
     public function mount(): void
     {
@@ -262,6 +268,59 @@ class ElimApiSettingsPage extends Component
         } catch (Throwable $exception) {
             flash()->error($exception->getMessage());
         }
+    }
+
+    /**
+     * POST /v1/auth/change-password { oldPassword, newPassword, confirmPassword }.
+     * On success the new password is stored locally and cached tokens are cleared.
+     */
+    public function changeElimPassword(ElimAuthService $authService): void
+    {
+        if (! $this->canChangeElimPassword()) {
+            flash()->error(__('admin.elim_change_password_api_key_only'));
+
+            return;
+        }
+
+        $this->validate([
+            'current_elim_password' => ['required', 'string'],
+            'new_elim_password' => ['required', 'string', 'min:8', 'different:current_elim_password', 'confirmed'],
+        ], [], [
+            'current_elim_password' => __('admin.elim_current_password'),
+            'new_elim_password' => __('admin.elim_new_password'),
+        ]);
+
+        try {
+            $authService->changePassword(
+                $this->current_elim_password,
+                $this->new_elim_password,
+                $this->new_elim_password_confirmation
+            );
+        } catch (ElimAuthenticationException $exception) {
+            $this->addError('current_elim_password', $exception->getMessage());
+
+            return;
+        }
+
+        Setting::updateOrCreate(
+            ['key' => ElimApiConfig::SETTING_PASSWORD],
+            ['value' => $this->new_elim_password]
+        );
+
+        $this->passwordConfigured = true;
+        $this->reset(['current_elim_password', 'new_elim_password', 'new_elim_password_confirmation']);
+
+        app(ElimApiConfig::class)->refreshAfterSettingsUpdate();
+
+        flash()->success(__('admin.elim_password_changed'));
+    }
+
+    /**
+     * Change-password needs an Elim email/password login (API-key-only accounts have no password here).
+     */
+    public function canChangeElimPassword(): bool
+    {
+        return trim($this->elim_email) !== '' && $this->passwordConfigured;
     }
 
     protected function resolvePassword(): ?string

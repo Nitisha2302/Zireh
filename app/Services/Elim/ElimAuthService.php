@@ -94,7 +94,13 @@ class ElimAuthService
         $response = Http::baseUrl($this->baseUrl())
             ->acceptJson()
             ->timeout($this->timeout())
-            ->retry($this->retries(), $this->retrySleep())
+            // Same policy as ElimApiClient: never retry 4xx (e.g. 401 wrong credentials).
+            ->retry(
+                $this->retries(),
+                $this->retrySleep(),
+                fn (\Throwable $exception): bool => ElimApiClient::isRetryable($exception),
+                throw: false
+            )
             ->post('/v1/auth/login', $payload);
 
         $this->recordAuthResponse('post', '/v1/auth/login', $payload, $response, $startedAt);

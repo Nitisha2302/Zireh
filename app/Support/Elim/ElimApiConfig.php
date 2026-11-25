@@ -88,11 +88,11 @@ class ElimApiConfig
 
     public function paymentMode(): string
     {
-        $mode = $this->configuration()['payment_mode'] ?? self::PAYMENT_MODE_CONFIRM;
+        $mode = $this->configuration()['payment_mode'] ?? self::PAYMENT_MODE_REQUEST;
 
         return in_array($mode, [self::PAYMENT_MODE_CONFIRM, self::PAYMENT_MODE_REQUEST], true)
             ? $mode
-            : self::PAYMENT_MODE_CONFIRM;
+            : self::PAYMENT_MODE_REQUEST;
     }
 
     public function credentialsFingerprint(): string
@@ -155,7 +155,7 @@ class ElimApiConfig
             'api_key' => SettingHelper::get(self::SETTING_API_KEY, config('services.elim.api_key')),
             'webhook_secret' => SettingHelper::get(self::SETTING_WEBHOOK_SECRET, config('services.elim.webhook_secret')),
             'webhook_id' => SettingHelper::get(self::SETTING_WEBHOOK_ID, config('services.elim.webhook_id')),
-            'payment_mode' => SettingHelper::get(self::SETTING_PAYMENT_MODE, config('services.elim.payment_mode', self::PAYMENT_MODE_CONFIRM)),
+            'payment_mode' => SettingHelper::get(self::SETTING_PAYMENT_MODE, config('services.elim.payment_mode', self::PAYMENT_MODE_REQUEST)),
             'demo_mode' => $this->demoModeEnabled(),
         ];
     }

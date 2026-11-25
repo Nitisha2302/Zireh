@@ -41,6 +41,7 @@ use App\Livewire\Admin\Settings\DiditSettingsPage;
 use App\Livewire\Admin\Settings\ElimApiLogDetailPage;
 use App\Livewire\Admin\Settings\ElimApiLogListPage;
 use App\Livewire\Admin\Settings\ElimApiSettingsPage;
+use App\Livewire\Admin\Settings\ElimOrdersPage;
 use App\Livewire\Admin\Settings\ElimWarehouseSettingsPage;
 use App\Livewire\Admin\Settings\FileManagerSettingsPage;
 use App\Livewire\Admin\Settings\PrivacyTermsSettingsPage;
@@ -130,6 +131,7 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
         Route::get('settings/elim-api', ElimApiSettingsPage::class)->name('settings.elim-api');
         Route::get('settings/elim-api/logs', ElimApiLogListPage::class)->name('settings.elim-api-logs.index');
         Route::get('settings/elim-api/logs/{log}', ElimApiLogDetailPage::class)->name('settings.elim-api-logs.show');
+        Route::get('settings/elim-api/orders', ElimOrdersPage::class)->name('settings.elim-orders');
         Route::get('settings/rapid-api/logs', RapidApiLogListPage::class)->name('settings.rapid-api-logs.index');
         Route::get('settings/rapid-api/logs/{log}', RapidApiLogDetailPage::class)->name('settings.rapid-api-logs.show');
         Route::get('settings/alif', AlifApiSettingsPage::class)->name('settings.alif');

@@ -1,37 +1,55 @@
 <?php
 
+use App\Helpers\SettingHelper;
+use App\Models\Admin;
 use App\Models\CustomerOrder;
+use App\Models\OrderStatus;
+use App\Models\Platform;
+use App\Models\PlatformCommissionSlab;
 use App\Models\Setting;
 use App\Models\ShippingMethod;
 use App\Models\ShippingRate;
 use App\Models\User;
 use App\Models\UserAddress;
+use App\Models\UserCartItem;
 use App\Models\Warehouse;
+use App\Services\Cart\Taobao\TaobaoOrderService;
+use App\Services\Currency\CurrencyExchangeService;
 use App\Services\Wallet\WalletService;
+use App\Support\Elim\ElimApiConfig;
+use App\Support\Elim\ElimWarehouseAddress;
 use Database\Seeders\OrderStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->seed(OrderStatusSeeder::class);
-    config(['services.elim.base_url' => 'https://openapi.elim.asia']);
+    config([
+        'services.elim.base_url' => 'https://openapi.elim.asia',
+        'services.elim.api_key' => null,
+    ]);
+    Cache::forget(ElimApiConfig::CACHE_KEY);
     Cache::put('elim:auth:access_token', 'test-elim-token', 3600);
+
+    // Never let an un-faked request reach the live Elim API (it would use real credentials / quota).
+    Http::preventStrayRequests();
 
     SettingHelperSetElimWarehouse();
 
-    \App\Models\Platform::create([
+    Platform::create([
         'code' => 'taobao',
         'name' => ['en' => 'Taobao'],
         'logo' => [],
         'is_available' => true,
     ]);
 
-    $platform = \App\Models\Platform::query()->where('code', 'taobao')->first();
-    \App\Models\PlatformCommissionSlab::create([
+    $platform = Platform::query()->where('code', 'taobao')->first();
+    PlatformCommissionSlab::create([
         'platform_id' => $platform->id,
         'min_amount' => 0,
         'max_amount' => 100000,
@@ -42,8 +60,8 @@ beforeEach(function () {
 
 function SettingHelperSetElimWarehouse(): void
 {
-    \App\Models\Setting::create([
-        'key' => \App\Support\Elim\ElimWarehouseAddress::SETTING_KEY,
+    Setting::create([
+        'key' => ElimWarehouseAddress::SETTING_KEY,
         'value' => json_encode([
             'name' => 'China WH',
             'phone' => '02812345678',
@@ -117,9 +135,9 @@ function checkoutPayload(array $fixtures, int $cartItemId, string $paymentMethod
     ];
 }
 
-function seedTaobaoCartItem(User $user, array $overrides = []): \App\Models\UserCartItem
+function seedTaobaoCartItem(User $user, array $overrides = []): UserCartItem
 {
-    return \App\Models\UserCartItem::create(array_merge([
+    return UserCartItem::create(array_merge([
         'user_id' => $user->id,
         'platform' => 'taobao',
         'product_id' => '123',
@@ -143,7 +161,7 @@ it('places demo checkout with wallet payment and stores warehouse from profile',
         $user,
         500,
         'Seed',
-        \App\Models\Admin::create([
+        Admin::create([
             'name' => 'A',
             'username' => 'a',
             'email' => 'a@test.com',
@@ -152,7 +170,7 @@ it('places demo checkout with wallet payment and stores warehouse from profile',
         ])
     );
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
 
     $cartItem = seedTaobaoCartItem($user);
 
@@ -168,15 +186,15 @@ it('places demo checkout with wallet payment and stores warehouse from profile',
         ->and($order->shipping_method_id)->toBe($fixtures['method']->id)
         ->and($order->payment_method)->toBe(CustomerOrder::PAYMENT_METHOD_WALLET)
         ->and($order->payment_status)->toBe('paid')
-        ->and($order->status)->toBe(\App\Models\OrderStatus::CODE_PAID)
+        ->and($order->status)->toBe(OrderStatus::CODE_PAID)
         ->and($order->warehouse_snapshot)->toBeArray()
         ->and($order->address_snapshot)->toBeNull()
         ->and((float) $order->cargo_shipping_fee_tjs)->toBe(0.0)
         ->and((float) $order->final_amount_tjs)->toBe(350.0)
-        ->and((float) $order->exchange_rate)->toBe((float) app(\App\Services\Currency\CurrencyExchangeService::class)->getRate())
+        ->and((float) $order->exchange_rate)->toBe((float) app(CurrencyExchangeService::class)->getRate())
         ->and($order->commission_slab_id)->not->toBeNull()
         ->and((float) $order->commission_percentage)->toBe(5.0)
-        ->and(\App\Models\UserCartItem::query()->where('user_id', $user->id)->count())->toBe(0);
+        ->and(UserCartItem::query()->where('user_id', $user->id)->count())->toBe(0);
 
     Http::assertNothingSent();
 });
@@ -189,12 +207,12 @@ it('skips wallet deduction for online payment method at checkout in production e
 
     $cartItem = seedTaobaoCartItem($user);
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
     $order = $service->checkout($user, checkoutPayload($fixtures, $cartItem->id, CustomerOrder::PAYMENT_METHOD_ONLINE));
 
     expect($order->payment_method)->toBe(CustomerOrder::PAYMENT_METHOD_ONLINE)
         ->and($order->payment_status)->toBe('paid')
-        ->and($order->status)->toBe(\App\Models\OrderStatus::CODE_PAID)
+        ->and($order->status)->toBe(OrderStatus::CODE_PAID)
         ->and((float) app(WalletService::class)->getBalance($user))->toBe(0.0);
 });
 
@@ -228,11 +246,11 @@ it('allows checkout when elim preview returns empty unavailable item wrapper', f
         ], 200),
     ]);
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
     $order = $service->checkout($user, checkoutPayload($fixtures, $cartItem->id, CustomerOrder::PAYMENT_METHOD_ONLINE));
 
     expect($order->payment_status)->toBe('unpaid')
-        ->and($order->status)->toBe(\App\Models\OrderStatus::CODE_PAID)
+        ->and($order->status)->toBe(OrderStatus::CODE_PAID)
         ->and($order->elim_order_id)->toBe('ORD0000000099');
 });
 
@@ -246,7 +264,7 @@ it('rejects checkout in demo mode even if unavailable items are present in parse
 
     Http::fake();
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
     $order = $service->checkout($user, checkoutPayload($fixtures, $cartItem->id, CustomerOrder::PAYMENT_METHOD_ONLINE));
 
     expect($order->is_demo_order)->toBeTrue();
@@ -258,10 +276,10 @@ it('places checkout locally when demo mode is enabled from admin settings', func
     config(['services.elim.demo_mode' => false]);
 
     Setting::create([
-        'key' => \App\Support\Elim\ElimApiConfig::SETTING_DEMO_MODE,
+        'key' => ElimApiConfig::SETTING_DEMO_MODE,
         'value' => '1',
     ]);
-    \App\Helpers\SettingHelper::clearCache();
+    SettingHelper::clearCache();
 
     $user = User::factory()->create();
     $fixtures = makeCheckoutFixtures($user);
@@ -270,7 +288,7 @@ it('places checkout locally when demo mode is enabled from admin settings', func
 
     Http::fake();
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
     $order = $service->checkout($user, checkoutPayload($fixtures, $cartItem->id, CustomerOrder::PAYMENT_METHOD_ONLINE));
 
     expect($order->is_demo_order)->toBeTrue()
@@ -288,8 +306,8 @@ it('rejects checkout when user has no warehouse selected in profile', function (
 
     $cartItem = seedTaobaoCartItem($user);
 
-    $service = app(\App\Services\Cart\Taobao\TaobaoOrderService::class);
+    $service = app(TaobaoOrderService::class);
 
     expect(fn () => $service->checkout($user->fresh(), checkoutPayload($fixtures, $cartItem->id)))
-        ->toThrow(\Illuminate\Validation\ValidationException::class);
+        ->toThrow(ValidationException::class);
 });

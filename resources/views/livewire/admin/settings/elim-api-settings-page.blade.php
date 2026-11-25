@@ -20,23 +20,50 @@
             @if ($planStatus !== null || $purchasingWallet !== null)
                 <div class="row g-3 mb-4">
                     @if ($planStatus !== null)
+                        {{-- Spec: PlanStatusResponseDto { subscription{plan{name}, status, current_period_end}, usage{...}, credit_balance, days_remaining } --}}
                         <div class="col-md-6">
                             <div class="alert alert-info mb-0">
                                 <h6 class="alert-heading mb-1">{{ __('admin.elim_plan_status') }}</h6>
                                 <div class="small">
-                                    <strong>Plan:</strong> {{ $planStatus['plan_name'] ?? $planStatus['plan'] ?? '—' }} |
-                                    <strong>Status:</strong> {{ $planStatus['status'] ?? ($planStatus['is_active'] ?? false ? 'active' : '—') }}
+                                    <div>
+                                        <strong>{{ __('admin.elim_plan') }}:</strong> {{ data_get($planStatus, 'subscription.plan.name', '—') }} |
+                                        <strong>{{ __('admin.status') }}:</strong> {{ data_get($planStatus, 'subscription.status', '—') }}
+                                    </div>
+                                    <div>
+                                        <strong>{{ __('admin.elim_plan_expires') }}:</strong>
+                                        {{ data_get($planStatus, 'subscription.current_period_end') ? \Illuminate\Support\Carbon::parse(data_get($planStatus, 'subscription.current_period_end'))->format('d M Y') : '—' }}
+                                        @if (data_get($planStatus, 'days_remaining') !== null)
+                                            ({{ __('admin.elim_plan_days_remaining', ['days' => data_get($planStatus, 'days_remaining')]) }})
+                                        @endif
+                                    </div>
+                                    <div>
+                                        <strong>{{ __('admin.elim_plan_usage') }}:</strong>
+                                        {{ number_format((float) data_get($planStatus, 'usage.total_requests', 0)) }} / {{ number_format((float) data_get($planStatus, 'usage.included_limit', 0)) }}
+                                        ({{ data_get($planStatus, 'usage.usage_percentage', 0) }}%) ·
+                                        <strong>{{ __('admin.elim_plan_remaining_quota') }}:</strong> {{ number_format((float) data_get($planStatus, 'usage.remaining_quota', 0)) }}
+                                    </div>
+                                    <div>
+                                        <strong>{{ __('admin.elim_credit_balance') }}:</strong> {{ data_get($planStatus, 'credit_balance', '—') }}
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     @endif
                     @if ($purchasingWallet !== null)
+                        {{-- Spec: { balance, frozen_balance, available_balance, total_deposited, total_spent, updated_at } in CNY --}}
                         <div class="col-md-6">
                             <div class="alert alert-success mb-0">
                                 <h6 class="alert-heading mb-1">{{ __('admin.elim_purchasing_wallet') }}</h6>
                                 <div class="small">
-                                    <strong>Available:</strong> {{ $purchasingWallet['available_balance'] ?? $purchasingWallet['balance'] ?? '0.00' }} {{ $purchasingWallet['currency'] ?? 'CNY' }} |
-                                    <strong>Pending:</strong> {{ $purchasingWallet['pending_amount'] ?? '0.00' }}
+                                    <div>
+                                        <strong>{{ __('admin.elim_wallet_available') }}:</strong> ¥{{ number_format((float) ($purchasingWallet['available_balance'] ?? 0), 2) }} |
+                                        <strong>{{ __('admin.elim_wallet_frozen') }}:</strong> ¥{{ number_format((float) ($purchasingWallet['frozen_balance'] ?? 0), 2) }} |
+                                        <strong>{{ __('admin.elim_wallet_balance') }}:</strong> ¥{{ number_format((float) ($purchasingWallet['balance'] ?? 0), 2) }}
+                                    </div>
+                                    <div>
+                                        <strong>{{ __('admin.elim_wallet_deposited') }}:</strong> ¥{{ number_format((float) ($purchasingWallet['total_deposited'] ?? 0), 2) }} |
+                                        <strong>{{ __('admin.elim_wallet_spent') }}:</strong> ¥{{ number_format((float) ($purchasingWallet['total_spent'] ?? 0), 2) }}
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -85,8 +112,8 @@
                     <div class="col-md-4">
                         <label class="form-label">{{ __('admin.elim_payment_mode') }}</label>
                         <select class="form-select @error('elim_payment_mode') is-invalid @enderror" wire:model="elim_payment_mode">
-                            <option value="confirm">{{ __('admin.elim_payment_mode_confirm') }}</option>
                             <option value="request">{{ __('admin.elim_payment_mode_request') }}</option>
+                            <option value="confirm">{{ __('admin.elim_payment_mode_confirm') }}</option>
                         </select>
                         @error('elim_payment_mode') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
@@ -147,6 +174,40 @@
                     @endif
                 </div>
             </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-1">{{ __('admin.elim_change_password') }}</h5>
+            <p class="mb-0 text-body-secondary small">{{ __('admin.elim_change_password_hint') }}</p>
+        </div>
+        <div class="card-body">
+            @if ($this->canChangeElimPassword())
+                <form wire:submit="changeElimPassword">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="current_elim_password">{{ __('admin.elim_current_password') }}</label>
+                            <input type="password" id="current_elim_password" class="form-control @error('current_elim_password') is-invalid @enderror" wire:model="current_elim_password" autocomplete="current-password">
+                            @error('current_elim_password') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="new_elim_password">{{ __('admin.elim_new_password') }}</label>
+                            <input type="password" id="new_elim_password" class="form-control @error('new_elim_password') is-invalid @enderror" wire:model="new_elim_password" autocomplete="new-password">
+                            @error('new_elim_password') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="new_elim_password_confirmation">{{ __('admin.elim_confirm_new_password') }}</label>
+                            <input type="password" id="new_elim_password_confirmation" class="form-control" wire:model="new_elim_password_confirmation" autocomplete="new-password">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-warning mt-3" wire:loading.attr="disabled" wire:target="changeElimPassword">
+                        {{ __('admin.elim_change_password_submit') }}
+                    </button>
+                </form>
+            @else
+                <p class="mb-0 text-body-secondary">{{ __('admin.elim_change_password_api_key_only') }}</p>
+            @endif
         </div>
     </div>
 </div>

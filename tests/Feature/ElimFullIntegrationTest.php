@@ -18,6 +18,7 @@ use App\Models\WalletTransaction;
 use App\Models\Warehouse;
 use App\Services\Elim\ElimAuthService;
 use App\Services\Elim\ElimWebhookService;
+use App\Services\Order\OrderCheckoutService;
 use App\Services\Wallet\WalletService;
 use App\Support\Elim\ElimApiConfig;
 use App\Support\Elim\ElimWarehouseAddress;
@@ -47,6 +48,9 @@ beforeEach(function () {
 
     app(ElimApiConfig::class)->clearCache();
     Cache::put('elim:auth:access_token', 'test-token', 3600);
+
+    // Never let an un-faked request reach the live Elim API (it would use real credentials / quota).
+    Http::preventStrayRequests();
 
     $taobao = Platform::create([
         'code' => 'taobao',
@@ -218,18 +222,16 @@ it('fetches Product API v2 find and detail with tiered volume pricing and spec_i
 
 it('supports imageHandle in upload-image and search-by-image', function () {
     Http::fake([
-        'https://openapi.elim.asia/v1/products/upload-image' => Http::response([
-            'success' => true,
-            'data' => [
-                'imageHandle' => 'handle_xyz_999',
-            ],
+        // Spec: ImageRefV2ResponseDto → { imageId (nullable), imageHandle }.
+        'https://openapi.elim.asia/v2/products/upload-image' => Http::response([
+            'imageId' => null,
+            'imageHandle' => 'handle_xyz_999',
         ], 200),
-        'https://openapi.elim.asia/v1/products/search-by-image' => Http::response([
-            'success' => true,
-            'data' => [
-                'items' => [
-                    ['id' => 'tb_1', 'title' => 'Matched Shoe', 'price' => 99],
-                ],
+        // Spec: TaobaoProductPageV2ResponseDto → { paginate, items }.
+        'https://openapi.elim.asia/v2/products/search-by-image' => Http::response([
+            'paginate' => ['total' => 1, 'current' => 1, 'size' => 20],
+            'items' => [
+                ['id' => 'tb_1', 'title' => 'Matched Shoe', 'title_en' => 'Matched Shoe', 'price' => 99],
             ],
         ], 200),
     ]);
@@ -241,6 +243,16 @@ it('supports imageHandle in upload-image and search-by-image', function () {
     expect($uploadResp->json('data.imageHandle'))->toBe('handle_xyz_999')
         ->and($uploadResp->json('data.imageId'))->toBe('handle_xyz_999');
 
+    Http::assertSent(function ($request) {
+        if ($request->url() !== 'https://openapi.elim.asia/v2/products/upload-image') {
+            return false;
+        }
+
+        $parts = collect($request->data())->keyBy('name');
+
+        return ($parts['platform']['contents'] ?? null) === 'taobao' && isset($parts['file']);
+    });
+
     $this->postJson('/api/v1/taobao/image-search', [
         'image_handle' => 'handle_xyz_999',
         'lang' => 'ru',
@@ -248,8 +260,9 @@ it('supports imageHandle in upload-image and search-by-image', function () {
         ->assertJsonPath('data.items.0.id', 'tb_1');
 
     Http::assertSent(function ($request) {
-        return $request->url() === 'https://openapi.elim.asia/v1/products/search-by-image'
+        return $request->url() === 'https://openapi.elim.asia/v2/products/search-by-image'
             && $request['imageHandle'] === 'handle_xyz_999'
+            && $request['platform'] === 'taobao'
             && $request['lang'] === 'ru';
     });
 });
@@ -269,33 +282,41 @@ it('queries Taobao domestic shipping fee and URL unshortener endpoints', functio
     ]);
 
     Http::fake([
+        // Spec: ProductShippingFeeV2ResponseDto → post_fee (CNY), currency, mi_id, item_id, item_resource.
         'https://openapi.elim.asia/v2/products/shipping-fee' => Http::response([
-            'success' => true,
-            'data' => [
-                'shipping_fee' => 8.0,
-                'currency' => 'CNY',
-            ],
+            'item_resource' => 'taobao',
+            'item_id' => null,
+            'mi_id' => '00001MIID_SHIP',
+            'post_fee' => 8.0,
+            'currency' => 'CNY',
         ], 200),
+        // Spec: UnshortenResponseDto → success, final_url, product_id, error.
         'https://openapi.elim.asia/v1/utils/unshorten*' => Http::response([
             'success' => true,
-            'data' => [
-                'original_url' => 'https://m.tb.cn/h.5xyz',
-                'resolved_url' => 'https://item.taobao.com/item.htm?id=55667788',
-                'platform' => 'taobao',
-                'product_id' => '55667788',
-            ],
+            'final_url' => 'https://item.taobao.com/item.htm?id=0&mi_id=00001MIID_SHIP',
+            'product_id' => '55667788',
         ], 200),
     ]);
 
     $this->postJson('/api/v1/taobao/shipping-fee', [
-        'id' => '55667788',
+        'id' => '00001MIID_SHIP',
     ])->assertOk()
-        ->assertJsonPath('data.shipping_fee', 8);
+        ->assertJsonPath('data.post_fee', 8)
+        ->assertJsonPath('data.shipping_fee', 8)
+        ->assertJsonPath('data.currency', 'CNY');
+
+    Http::assertSent(fn ($request) => str_ends_with($request->url(), '/v2/products/shipping-fee')
+        && $request['id'] === '00001MIID_SHIP'
+        && $request['platform'] === 'taobao'
+        && $request['addressInfo']['country'] === 'CN'
+        && $request['addressInfo']['state'] === '广东省');
 
     $this->getJson('/api/v1/utils/unshorten?url='.urlencode('https://m.tb.cn/h.5xyz'))
         ->assertOk()
+        ->assertJsonPath('data.success', true)
         ->assertJsonPath('data.product_id', '55667788')
-        ->assertJsonPath('data.platform', 'taobao');
+        ->assertJsonPath('data.final_url', 'https://item.taobao.com/item.htm?id=0&mi_id=00001MIID_SHIP')
+        ->assertJsonPath('data.resolved_url', 'https://item.taobao.com/item.htm?id=0&mi_id=00001MIID_SHIP');
 });
 
 it('parses official Elim preview fields and forwards preview_token, product_ref, and 1688 spec_id to order creation', function () {
@@ -552,6 +573,113 @@ it('sends the exact Elim preview body with platform, receiver_address (incl. tow
             ],
         ];
     });
+});
+
+it('sends the Elim createOrder body per spec and auto-generates a stable idempotency_key', function () {
+    Setting::create([
+        'key' => ElimWarehouseAddress::SETTING_KEY,
+        'value' => json_encode(ElimWarehouseAddress::DEFAULT_RECEIVER_ADDRESS, JSON_UNESCAPED_UNICODE),
+    ]);
+
+    $customer = User::factory()->create();
+    UserWallet::create(['user_id' => $customer->id, 'balance' => 2000.00, 'currency' => 'TJS']);
+
+    $warehouse = Warehouse::create([
+        'warehouse_name' => 'Dushanbe Hub',
+        'warehouse_code' => 'DUS-CREATE',
+        'contact_person' => 'Manager',
+        'contact_number' => '+992900000000',
+        'country' => 'Tajikistan',
+        'state' => 'Dushanbe',
+        'city' => 'Dushanbe',
+        'address' => 'Main Street 1',
+        'latitude' => 38.5598,
+        'longitude' => 68.7870,
+        'status' => Warehouse::STATUS_ACTIVE,
+    ]);
+
+    $shippingMethod = ShippingMethod::create([
+        'name' => 'Road Express',
+        'code' => 'road_express',
+        'volumetric_divisor' => 5000,
+        'minimum_charge' => 50,
+        'is_active' => true,
+    ]);
+
+    $customer->forceFill(['warehouse_id' => $warehouse->id])->save();
+
+    $cartItem = UserCartItem::create([
+        'user_id' => $customer->id,
+        'platform' => '1688',
+        'product_id' => '954712274438',
+        'marketplace_id' => '954712274438',
+        'sku_id' => 'internal_sku_1',
+        'quantity' => 1,
+        'unit_price' => 48,
+        'final_amount_tjs' => 100,
+        'product_snapshot' => [
+            'title' => 'Toy',
+            'sku' => ['spec_id' => 'ff1a301d352f3e3034db99c6e6fe5967'],
+        ],
+        'synced_at' => now(),
+    ]);
+
+    Http::fake([
+        'https://openapi.elim.asia/v1/orders/preview' => Http::response([
+            'success' => true,
+            'data' => [
+                'total_product_amount' => 48,
+                'total_post_fee' => 5,
+                'total_amount' => 53,
+                'preview_token' => 'c5f75ec1-9f8d-4bf6-9de2-048d50fef349',
+                'unavailable_items' => [],
+            ],
+        ], 201),
+        'https://openapi.elim.asia/v1/orders' => Http::response([
+            'success' => true,
+            'data' => ['id' => 'ORD0000000777', 'status' => 'pending_payment'],
+        ], 201),
+        'https://openapi.elim.asia/v1/purchasing/*' => Http::response(['data' => ['available_balance' => 5000]], 200),
+        'https://openapi.elim.asia/v1/orders/ORD0000000777*' => Http::response(['data' => ['id' => 'ORD0000000777']], 200),
+    ]);
+
+    Sanctum::actingAs($customer);
+
+    $this->postJson('/api/v1/auth/1688/cart/checkout', [
+        'cart_item_id' => $cartItem->id,
+        'shipping_method_id' => $shippingMethod->id,
+        'payment_method' => 'online',
+        'remark' => 'Ghi chú cho người bán',
+        'promotion_id' => 'PROMO123',
+    ])->assertCreated();
+
+    $lineItems = [['product_ref' => '954712274438', 'sku_ref' => 'ff1a301d352f3e3034db99c6e6fe5967', 'quantity' => 1, 'price' => 48.0]];
+    $expectedKey = app(OrderCheckoutService::class)->idempotencyKey('alibaba', collect([$cartItem]), $lineItems);
+    $expectedClientOrderId = app(OrderCheckoutService::class)->clientOrderId('alibaba', collect([$cartItem]), $lineItems);
+
+    expect($expectedKey)->toStartWith("cargo-alibaba-{$customer->id}-{$cartItem->id}-")
+        ->and($expectedClientOrderId)->toStartWith("cargo-ord-alibaba-{$customer->id}-{$cartItem->id}-");
+
+    Http::assertSent(function ($request) use ($expectedKey, $expectedClientOrderId) {
+        if ($request->url() !== 'https://openapi.elim.asia/v1/orders' || $request->method() !== 'POST') {
+            return false;
+        }
+
+        $body = $request->data();
+
+        // Spec key order first; client_order_id (documented GET /v1/orders filter) appended last.
+        return array_keys($body) === ['platform', 'receiver_address', 'line_items', 'preview_token', 'idempotency_key', 'remark', 'promotion_id', 'client_order_id']
+            && $body['platform'] === 'alibaba'
+            && $body['receiver_address']['town'] === '后宅街道'
+            && $body['line_items'][0]['sku_ref'] === 'ff1a301d352f3e3034db99c6e6fe5967'
+            && $body['preview_token'] === 'c5f75ec1-9f8d-4bf6-9de2-048d50fef349'
+            && $body['idempotency_key'] === $expectedKey
+            && $body['client_order_id'] === $expectedClientOrderId
+            && $body['remark'] === 'Ghi chú cho người bán'
+            && $body['promotion_id'] === 'PROMO123';
+    });
+
+    expect(CustomerOrder::query()->where('elim_order_id', 'ORD0000000777')->exists())->toBeTrue();
 });
 
 it('supports request-payment, cancel-payment-request with wallet refund, payment detail, refresh, and logistics for 1688 and Taobao', function () {

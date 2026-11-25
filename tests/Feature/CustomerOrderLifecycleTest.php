@@ -20,9 +20,13 @@ beforeEach(function () {
     config([
         'services.elim.base_url' => 'https://openapi.elim.asia',
         'services.elim.demo_mode' => false,
+        'services.elim.api_key' => null,
     ]);
     Cache::forget(ElimApiConfig::CACHE_KEY);
     Cache::put('elim:auth:access_token', 'test-elim-token', 3600);
+
+    // Never let an un-faked request reach the live Elim API (it would use real credentials / quota).
+    Http::preventStrayRequests();
 });
 
 function makeCustomerOrder(User $user, array $overrides = []): CustomerOrder
@@ -65,7 +69,10 @@ it('returns payment preview with wallet deficit', function () {
         ->assertJsonPath('data.can_pay', false);
 });
 
-it('pays order by deducting wallet and confirming with elim', function () {
+it('pays order by deducting wallet and confirming with elim when confirm mode is opted in', function () {
+    config(['services.elim.payment_mode' => ElimApiConfig::PAYMENT_MODE_CONFIRM]);
+    Cache::forget(ElimApiConfig::CACHE_KEY);
+
     $user = User::factory()->create();
     $order = makeCustomerOrder($user);
     app(WalletService::class)->adminAddFunds(
@@ -247,7 +254,7 @@ it('fetches taobao logistics by package id', function () {
     $order = makeCustomerOrder($user);
 
     Http::fake([
-        'https://openapi.elim.asia/v1/orders/12345/logistic-detail' => Http::response([
+        'https://openapi.elim.asia/v1/orders/ORD0000000001/logistic-detail*' => Http::response([
             'data' => [
                 ['status' => 'in_transit', 'time' => '2026-06-28T08:00:00.000Z'],
             ],
@@ -256,11 +263,16 @@ it('fetches taobao logistics by package id', function () {
 
     Sanctum::actingAs($user);
 
-    $response = $this->getJson("/api/v1/auth/orders/{$order->id}/logistics?package_id=12345");
+    $response = $this->getJson("/api/v1/auth/orders/{$order->id}/logistics?package_id=12345&lang=ru");
 
     $response->assertOk()
         ->assertJsonPath('data.platform', 'taobao')
         ->assertJsonPath('data.package_id', 12345);
+
+    // Spec: always the ORD id in the path, package_id as query; lang only vi|en (ru is dropped).
+    Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://openapi.elim.asia/v1/orders/ORD0000000001/logistic-detail')
+        && $request->data()['package_id'] === '12345'
+        && ! array_key_exists('lang', $request->data()));
 });
 
 it('returns 1688 logistics from synced order detail', function () {
@@ -280,6 +292,11 @@ it('returns 1688 logistics from synced order detail', function () {
 
     Sanctum::actingAs($user);
 
+    // Live 1688 logistic-detail (no package_id → every package) fails → fall back to the stored snapshot.
+    Http::fake([
+        'https://openapi.elim.asia/v1/orders/ORD0000000001/logistic-detail*' => Http::response(['message' => 'Order or package not found'], 404),
+    ]);
+
     $response = $this->getJson("/api/v1/auth/orders/{$order->id}/logistics");
 
     $response->assertOk()
@@ -287,7 +304,28 @@ it('returns 1688 logistics from synced order detail', function () {
         ->assertJsonPath('data.source', 'order_detail');
 });
 
-it('refunds customer wallet when elim payment confirm fails', function () {
+it('returns live 1688 logistics for every package when package_id is omitted', function () {
+    $user = User::factory()->create();
+    $order = makeCustomerOrder($user, ['platform' => '1688']);
+
+    Http::fake([
+        'https://openapi.elim.asia/v1/orders/ORD0000000001/logistic-detail*' => Http::response([
+            'data' => [['package_id' => 'P1', 'status' => 'in_transit'], ['package_id' => 'P2', 'status' => 'delivered']],
+        ], 200),
+    ]);
+
+    Sanctum::actingAs($user);
+
+    $this->getJson("/api/v1/auth/orders/{$order->id}/logistics?lang=en")
+        ->assertOk()
+        ->assertJsonPath('data.source', 'logistic_detail')
+        ->assertJsonCount(2, 'data.logistics');
+
+    Http::assertSent(fn ($request) => ! array_key_exists('package_id', $request->data())
+        && $request->data()['lang'] === 'en');
+});
+
+it('refunds customer wallet when elim request-payment fails for insufficient balance', function () {
     $user = User::factory()->create();
     $order = makeCustomerOrder($user);
     app(WalletService::class)->adminAddFunds(
@@ -304,7 +342,7 @@ it('refunds customer wallet when elim payment confirm fails', function () {
     );
 
     Http::fake([
-        'https://openapi.elim.asia/v1/purchasing/orders/ORD0000000001/confirm' => Http::response([
+        'https://openapi.elim.asia/v1/purchasing/orders/ORD0000000001/request-payment' => Http::response([
             'error' => 'insufficient_balance',
             'deficit' => 50,
             'current_balance' => 65,

@@ -10,6 +10,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\User;
 use App\Models\UserCartItem;
 use App\Models\UserWallet;
+use App\Services\Currency\CurrencyExchangeService;
 use App\Services\Elim\ElimOrderApiService;
 use App\Services\Wallet\WalletService;
 use App\Services\Warehouse\OrderExceptionService;
@@ -62,7 +63,7 @@ class CustomerOrderLifecycleService
 
         try {
             $response = $forceRefresh
-                ? $this->elimOrders->refreshOrder($order->elim_order_id)
+                ? $this->refreshOrDetail($order->elim_order_id)
                 : $this->elimOrders->detail($order->elim_order_id);
         } catch (ElimRequestException $exception) {
             $this->exceptionService->reportElimApiError(
@@ -77,6 +78,23 @@ class CustomerOrderLifecycleService
         }
 
         return $this->applyElimDetail($order, $response);
+    }
+
+    /**
+     * POST /v1/orders/{id}/refresh is admin-only per the spec (403 for normal API accounts).
+     * Fall back to GET /v1/orders/{id} so customers still receive the latest stored detail.
+     */
+    protected function refreshOrDetail(string $elimOrderId): array
+    {
+        try {
+            return $this->elimOrders->refreshOrder($elimOrderId);
+        } catch (ElimRequestException $exception) {
+            if (! in_array($exception->getCode(), [403, 404, 405], true)) {
+                throw $exception;
+            }
+
+            return $this->elimOrders->detail($elimOrderId);
+        }
     }
 
     public function cancel(User $user, CustomerOrder $order): CustomerOrder
@@ -424,6 +442,12 @@ class CustomerOrderLifecycleService
                 ]);
             }
 
+            if ($this->elimOrders->isUnderReviewError($exception)) {
+                throw ValidationException::withMessages([
+                    'payment' => [__('api.elim_payment_under_review')],
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'payment' => [$exception->getMessage()],
             ]);
@@ -453,8 +477,11 @@ class CustomerOrderLifecycleService
         try {
             $this->elimOrders->cancelPaymentRequest($order->elim_order_id);
         } catch (ElimRequestException $exception) {
+            // cancel-payment-request is not in the official Elim docs: no wallet change, point the customer to order cancel.
             throw ValidationException::withMessages([
-                'payment' => [$exception->getMessage()],
+                'payment' => [$this->elimOrders->isUnsupportedEndpointError($exception)
+                    ? __('api.elim_payment_cancel_unsupported')
+                    : $exception->getMessage()],
             ]);
         }
 
@@ -485,6 +512,10 @@ class CustomerOrderLifecycleService
         try {
             $response = $this->elimOrders->paymentDetail($order->elim_order_id);
         } catch (ElimRequestException $exception) {
+            if ($this->elimOrders->isUnsupportedEndpointError($exception)) {
+                return $this->localPaymentSummary($order);
+            }
+
             throw ValidationException::withMessages([
                 'payment' => [$exception->getMessage()],
             ]);
@@ -493,12 +524,36 @@ class CustomerOrderLifecycleService
         return $response['data'] ?? $response;
     }
 
+    /**
+     * Fallback for the undocumented GET /v1/purchasing/orders/{id}/payment endpoint.
+     *
+     * @return array<string, mixed>
+     */
+    protected function localPaymentSummary(CustomerOrder $order): array
+    {
+        return [
+            'source' => 'local',
+            'order_id' => $order->elim_order_id,
+            'payment_status' => $order->payment_status,
+            'payment_method' => $order->payment_method,
+            'paid_at' => $order->paid_at,
+            'goods_amount_cny' => (float) $order->goods_subtotal_cny,
+            'shipping_fee_cny' => (float) $order->shipping_fee_cny,
+            'service_fee_cny' => $order->elim_service_fee_cny !== null ? (float) $order->elim_service_fee_cny : null,
+            'final_amount_tjs' => $order->paymentAmountTjs(),
+            'wallet_transaction_id' => $order->wallet_transaction_id,
+        ];
+    }
+
     public function logistics(User $user, CustomerOrder $order, int|string|null $packageId = null, ?string $lang = null): array
     {
         $this->ensureOwnership($user, $order);
 
+        $packageId = $packageId === '' ? null : $packageId;
+
         if ($order->platform === UserCartItem::PLATFORM_1688) {
-            if ($packageId !== null && $packageId !== '' && $order->elim_order_id && ! $order->is_demo_order) {
+            // Spec: package_id is optional for 1688 — omit it to receive every package.
+            if ($order->elim_order_id && ! $order->is_demo_order) {
                 try {
                     $response = $this->elimOrders->logisticDetail($order->elim_order_id, $packageId, $lang);
 
@@ -509,20 +564,23 @@ class CustomerOrderLifecycleService
                         'logistics' => $response['data'] ?? $response,
                     ];
                 } catch (ElimRequestException $exception) {
-                    throw ValidationException::withMessages([
-                        'logistics' => [$exception->getMessage()],
-                    ]);
+                    if ($packageId !== null) {
+                        throw ValidationException::withMessages([
+                            'logistics' => [$exception->getMessage()],
+                        ]);
+                    }
+                    // No package requested: fall back to the stored order-detail snapshot below.
                 }
             }
 
             $detail = $order->elim_detail_snapshot;
 
-            if (! is_array($detail) || empty($detail)) {
+            if ((! is_array($detail) || empty($detail)) && $order->elim_order_id && ! $order->is_demo_order) {
                 $order = $this->syncFromElim($user, $order);
                 $detail = $order->elim_detail_snapshot;
             }
 
-            $data = $detail['data'] ?? $detail;
+            $data = is_array($detail) ? ($detail['data'] ?? $detail) : [];
 
             return [
                 'platform' => UserCartItem::PLATFORM_1688,
@@ -540,15 +598,17 @@ class CustomerOrderLifecycleService
             ];
         }
 
-        if ($packageId === null || $packageId === '') {
+        // Taobao: package_id is required by the spec.
+        if ($packageId === null) {
             throw ValidationException::withMessages([
                 'package_id' => [__('api.order_logistics_package_required')],
             ]);
         }
 
+        $this->assertHasElimOrderId($order);
+
         try {
-            $elimOrderId = ! empty($order->elim_order_id) ? $order->elim_order_id : $packageId;
-            $response = $this->elimOrders->logisticDetail($elimOrderId, $packageId, $lang);
+            $response = $this->elimOrders->logisticDetail($order->elim_order_id, $packageId, $lang);
         } catch (ElimRequestException $exception) {
             throw ValidationException::withMessages([
                 'logistics' => [$exception->getMessage()],
@@ -607,6 +667,18 @@ class CustomerOrderLifecycleService
         try {
             $response = $this->elimOrders->exchangeRates();
         } catch (ElimRequestException $exception) {
+            if ($this->elimOrders->isUnsupportedEndpointError($exception)) {
+                // exchange-rates is not in the official Elim docs: fall back to our own CNY → TJS rate.
+                $currency = app(CurrencyExchangeService::class);
+
+                return array_merge($currency->meta(), [
+                    'source' => 'local',
+                    'rates' => [
+                        ['from' => 'CNY', 'to' => 'TJS', 'rate' => $currency->getRate()],
+                    ],
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'exchange_rates' => [$exception->getMessage()],
             ]);

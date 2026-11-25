@@ -27,7 +27,7 @@ abstract class AbstractElimProductService implements MarketplaceProductService
         $cacheKey = $this->cacheKey('search', $payload);
 
         return Cache::remember($cacheKey, $this->productTtl(), function () use ($payload): array {
-            $uri = $this->client->resolveUriWithLegacyFallback('/v2/products/search', '/v1/products/search');
+            $uri = '/v2/products/search';
             $response = $this->client->post($uri, $payload);
 
             return $this->normalizer->listResponse($response, $this->platform());
@@ -53,7 +53,7 @@ abstract class AbstractElimProductService implements MarketplaceProductService
         ];
 
         return Cache::remember($this->cacheKey('detail', $payload), $this->productTtl(), function () use ($payload): array {
-            $uri = $this->client->resolveUriWithLegacyFallback('/v2/products/find', '/v1/products/find');
+            $uri = '/v2/products/find';
             $response = $this->client->post($uri, $payload);
 
             return $this->normalizer->detailResponse($response, $this->platform());
@@ -69,17 +69,17 @@ abstract class AbstractElimProductService implements MarketplaceProductService
         ];
 
         return Cache::remember($this->cacheKey('full-detail', $payload), $this->productTtl(), function () use ($payload): array {
-            $uri = $this->client->resolveUriWithLegacyFallback('/v2/products/detail', '/v1/products/detail');
+            $uri = '/v2/products/detail';
 
             try {
                 $response = $this->client->post($uri, $payload);
             } catch (ElimException) {
-                $fallbackUri = $this->client->resolveUriWithLegacyFallback('/v2/products/find', '/v1/products/find');
+                $fallbackUri = '/v2/products/find';
                 $response = $this->client->post($fallbackUri, $payload);
             }
 
             if ($response === []) {
-                $fallbackUri = $this->client->resolveUriWithLegacyFallback('/v2/products/find', '/v1/products/find');
+                $fallbackUri = '/v2/products/find';
                 $response = $this->client->post($fallbackUri, $payload);
             }
 
@@ -93,7 +93,17 @@ abstract class AbstractElimProductService implements MarketplaceProductService
             'url' => trim($url),
         ]);
 
-        return is_array($response['data'] ?? null) ? $response['data'] : $response;
+        $data = is_array($response['data'] ?? null) ? $response['data'] : $response;
+
+        // Spec (UnshortenResponseDto): success, final_url, product_id, error. Keep `resolved_url` for older clients.
+        $finalUrl = $data['final_url'] ?? $data['resolved_url'] ?? null;
+
+        return array_merge($data, [
+            'success' => (bool) ($data['success'] ?? ($finalUrl !== null)),
+            'final_url' => $finalUrl,
+            'resolved_url' => $finalUrl,
+            'product_id' => isset($data['product_id']) ? (string) $data['product_id'] : null,
+        ]);
     }
 
     public function categories(?string $lang = null): array
@@ -125,7 +135,7 @@ abstract class AbstractElimProductService implements MarketplaceProductService
         $payload = $this->imageSearchPayload($filters);
 
         return Cache::remember($this->cacheKey('image-search', $payload), $this->productTtl(), function () use ($payload): array {
-            $uri = $this->client->resolveUriWithLegacyFallback('/v2/products/search-by-image', '/v1/products/search-by-image');
+            $uri = '/v2/products/search-by-image';
             $response = $this->client->post($uri, $payload);
 
             return $this->normalizer->listResponse($response, $this->platform());
@@ -134,7 +144,7 @@ abstract class AbstractElimProductService implements MarketplaceProductService
 
     public function uploadImage(UploadedFile $file): array
     {
-        $uri = $this->client->resolveUriWithLegacyFallback('/v2/products/upload-image', '/v1/products/upload-image');
+        $uri = '/v2/products/upload-image';
         $response = $this->client->upload($uri, $file, [
             'platform' => $this->elimPlatform(),
         ]);
@@ -180,7 +190,8 @@ abstract class AbstractElimProductService implements MarketplaceProductService
             'sort' => $filters['sort'] ?? null,
             'filter' => $this->normalizeSearchFilter($filters['filter'] ?? null),
             'page' => (int) ($filters['page'] ?? 1),
-            'size' => (int) ($filters['size'] ?? 20),
+            // SearchProductsV2Dto.size has `minimum: 20`; smaller values are rejected upstream.
+            'size' => max(20, (int) ($filters['size'] ?? 20)),
             'keywordTranslate' => is_bool($keywordTranslate) ? $keywordTranslate : null,
         ], fn (mixed $value): bool => $value !== null && $value !== '');
     }
@@ -192,11 +203,14 @@ abstract class AbstractElimProductService implements MarketplaceProductService
         $imageHandle = $filters['imageHandle'] ?? $filters['image_handle'] ?? null;
         $keywordTranslate = $filters['keywordTranslate'] ?? $filters['keyword_translate'] ?? null;
 
+        // Preference: imgUrl → imageHandle (v2 upload) → raw imgId (legacy; needs providerId + marketplaceAccountId).
+        $useHandle = ! $imgUrl && ! empty($imageHandle);
+
         return array_filter([
             'platform' => $this->elimPlatform(),
             'imgUrl' => $imgUrl,
-            'imgId' => $imgUrl ? null : $imgId,
-            'imageHandle' => $imgUrl ? null : $imageHandle,
+            'imageHandle' => $useHandle ? $imageHandle : null,
+            'imgId' => ($imgUrl || $useHandle) ? null : $imgId,
             'lang' => $this->lang($filters['lang'] ?? null),
             'sort' => $filters['sort'] ?? null,
             'filter' => $this->normalizeSearchFilter($filters['filter'] ?? null),

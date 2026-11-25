@@ -329,7 +329,7 @@
                                 "shipping-fee"
                             ]
                         },
-                        "description": "Estimates domestic China shipping fee for a Taobao product via Elim `POST /v2/products/shipping-fee`."
+                        "description": "POST /v2/products/shipping-fee. `id` must be a Taobao **mi_id** (from search results), a Taobao/Tmall link containing mi_id, a tb.cn short link or a tao_password. Numeric item IDs return 422. Response includes Elim `post_fee` (CNY) and an alias `shipping_fee`."
                     },
                     "response": []
                 },
@@ -713,7 +713,7 @@
                                 }
                             ]
                         },
-                        "description": "Resolves a shortened Taobao/Tmall or 1688 mobile share link into `original_url`, `platform`, and `product_id` via Elim `GET /v1/utils/unshorten`."
+                        "description": "GET /v1/utils/unshorten (free call). Response: `success`, `final_url`, `product_id`, `error` (Elim spec), plus `resolved_url` (= final_url) for older clients."
                     },
                     "response": []
                 },
@@ -1166,7 +1166,7 @@
                                 "shipping-fee"
                             ]
                         },
-                        "description": "Estimates domestic China shipping fee (CNY) for a Taobao product via Elim `POST /v2/products/shipping-fee`. If `addressInfo` is omitted, defaults to the configured China warehouse province/city/district."
+                        "description": "POST /v2/products/shipping-fee. `id` must be a Taobao **mi_id** (from search results), a Taobao/Tmall link containing mi_id, a tb.cn short link or a tao_password. Numeric item IDs return 422. Response includes Elim `post_fee` (CNY) and an alias `shipping_fee`."
                     },
                     "response": []
                 },
@@ -1342,7 +1342,7 @@
                                 }
                             ]
                         },
-                        "description": "Resolves a shortened Taobao/Tmall share URL and extracts `product_id`, `platform`, and `original_url`."
+                        "description": "GET /v1/utils/unshorten (free call). Response: `success`, `final_url`, `product_id`, `error` (Elim spec), plus `resolved_url` (= final_url) for older clients."
                     },
                     "response": []
                 }
@@ -1769,7 +1769,7 @@
                                 }
                             ]
                         },
-                        "description": "Resolves a shortened 1688 share URL and extracts `product_id`, `platform`, and `original_url`."
+                        "description": "GET /v1/utils/unshorten (free call). Response: `success`, `final_url`, `product_id`, `error` (Elim spec), plus `resolved_url` (= final_url) for older clients."
                     },
                     "response": []
                 }
@@ -5590,7 +5590,8 @@
                                 "{{order_id}}",
                                 "pay"
                             ]
-                        }
+                        },
+                        "description": "Pays from the customer wallet, then calls Elim. Default payment mode is **request** (documented request-payment → `requested`). The legacy `confirm` mode is opt-in in Admin → Elim API Settings."
                     },
                     "response": []
                 },
@@ -5623,7 +5624,7 @@
                                 "request-payment"
                             ]
                         },
-                        "description": "Submits `POST /v1/orders/{elimOrderId}/request-payment` to Elim for an order whose local customer payment is already completed (or retries after a rejected payment request)."
+                        "description": "Documented Elim flow: POST /v1/purchasing/orders/{id}/request-payment reserves CNY in the purchasing wallet and submits the order for Elim approval (not paid immediately). Order moves to `payment_status = requested` until the `payment.updated` webhook. 409 = payment already under review."
                     },
                     "response": []
                 },
@@ -5656,7 +5657,7 @@
                                 "cancel-payment-request"
                             ]
                         },
-                        "description": "Cancels a pending (`requested`) Elim payment request via `POST /v1/orders/{elimOrderId}/cancel-payment-request` and unfreezes the Elim purchasing wallet balance."
+                        "description": "⚠️ Uses /cancel-payment-request, which is **not in the official Elim docs**. If Elim returns 404/405 the API answers 422 (`elim_payment_cancel_unsupported`) with no wallet change. Cancel the order instead."
                     },
                     "response": []
                 },
@@ -5689,7 +5690,7 @@
                                 "payment"
                             ]
                         },
-                        "description": "Fetches live Elim payment request status (`payment_request_status`, `actual_payment_amount`, `payment_approved_at`, `payment_rejected_reason`) via `GET /v1/orders/{elimOrderId}/payment`."
+                        "description": "⚠️ Uses GET /v1/purchasing/orders/{id}/payment, which is **not in the official Elim docs**. If Elim returns 404/405, a local payment summary is returned with `source: local`."
                     },
                     "response": []
                 },
@@ -5962,7 +5963,7 @@
                                 }
                             ]
                         },
-                        "description": "Calls Elim `GET /v1/orders/{elimOrderId}/logistic-detail?package_id={packageId}&lang={lang}` and returns normalized tracking steps."
+                        "description": "GET /v1/orders/{ORD id}/logistic-detail?package_id=…&lang=… — Taobao requires package_id. `lang` is forwarded only when vi or en."
                     },
                     "response": []
                 },
@@ -6001,7 +6002,8 @@
                                     "description": "Optional translation language: vi, en, ru, ko, ja."
                                 }
                             ]
-                        }
+                        },
+                        "description": "GET /v1/orders/{ORD id}/logistic-detail without package_id returns every 1688 package (`source: logistic_detail`). Falls back to the stored order-detail snapshot (`source: order_detail`) if Elim fails."
                     },
                     "response": []
                 },
@@ -6122,7 +6124,8 @@
                                 "elim",
                                 "exchange-rates"
                             ]
-                        }
+                        },
+                        "description": "⚠️ Uses /v1/purchasing/exchange-rates, which is **not in the official Elim docs**. If Elim returns 404/405, the local CNY→TJS rate is returned with `source: local`."
                     },
                     "response": []
                 }
@@ -6273,6 +6276,362 @@
                             ]
                         },
                         "description": "Simulates an Elim `payment.updated` rejection/cancellation webhook. Automatically marks the local order `cancelled` and credits the customer TJS wallet idempotently."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "17 - Order Refunds",
+            "description": "Elim Refunds API (official spec v1.1), proxied per customer order. Taobao/1688 orders only (JD and demo orders return 422).\n\n`order_id` is always the order's Elim ORD id, injected server-side; any `order_id` in the body/query is ignored. Elim does not document the fields for creating a refund or declaring a return shipment, so those bodies are passed through as sent.\n\nFlow: options → (optional) evidence upload → create refund → track/cancel → for return & refund: return-options → return-shipment.",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{customer_token}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "1. Refund options for order line",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/orders/{{order_id}}/refunds/options?lang={{refund_lang}}&line_item_id={{refund_line_item_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "orders",
+                                "{{order_id}}",
+                                "refunds",
+                                "options"
+                            ],
+                            "query": [
+                                {
+                                    "key": "lang",
+                                    "value": "{{refund_lang}}",
+                                    "description": "en | vi | zh-CN | ko | th | ru | ja"
+                                },
+                                {
+                                    "key": "line_item_id",
+                                    "value": "{{refund_line_item_id}}",
+                                    "description": "Passed through to Elim (order line reference)."
+                                }
+                            ]
+                        },
+                        "description": "GET /v1/refunds/options. 422 = refund not available for this line."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "2. Upload refund evidence photo",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const json = pm.response.json();",
+                                    "const url = json?.data?.url || json?.data?.image_url || json?.data?.data?.url;",
+                                    "if (url) pm.collectionVariables.set(\"refund_evidence_url\", url);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "src": []
+                                }
+                            ]
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/orders/{{order_id}}/refunds/evidence",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "orders",
+                                "{{order_id}}",
+                                "refunds",
+                                "evidence"
+                            ]
+                        },
+                        "description": "POST /v1/refunds/evidence (multipart). JPEG/PNG/WebP up to 10 MB. Returns the image URL to send in `image_urls` (mainly 1688 orders)."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "3. Create refund request",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "const json = pm.response.json();",
+                                    "if (json?.data?.id) pm.collectionVariables.set(\"refund_id\", json.data.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json",
+                                "type": "text"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"line_item_id\": \"{{refund_line_item_id}}\",\n    \"refund_type\": \"refund_only\",\n    \"reason\": \"Item damaged\",\n    \"description\": \"Box crushed on arrival\",\n    \"image_urls\": [\n        \"{{refund_evidence_url}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/orders/{{order_id}}/refunds",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "orders",
+                                "{{order_id}}",
+                                "refunds"
+                            ]
+                        },
+                        "description": "POST /v1/refunds. Body is passed through to Elim (fields not documented by Elim). 409 = refund already open/unconfirmed, 422 = not allowed. Saves `refund_id` (local id)."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "4. List refunds for order",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/orders/{{order_id}}/refunds",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "orders",
+                                "{{order_id}}",
+                                "refunds"
+                            ]
+                        },
+                        "description": "Local refund records for this order, refreshed from GET /v1/refunds/{id} where possible."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "5. Get refund",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/refunds/{{refund_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "refunds",
+                                "{{refund_id}}"
+                            ]
+                        },
+                        "description": "GET /v1/refunds/{id}. `{{refund_id}}` is the local id returned by \"Create refund request\"."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "6. Cancel refund",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/refunds/{{refund_id}}/cancel",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "refunds",
+                                "{{refund_id}}",
+                                "cancel"
+                            ]
+                        },
+                        "description": "POST /v1/refunds/{id}/cancel. 409 = can no longer be cancelled."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "7. Return options (address & carriers)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/refunds/{{refund_id}}/return-options",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "refunds",
+                                "{{refund_id}}",
+                                "return-options"
+                            ]
+                        },
+                        "description": "GET /v1/refunds/{id}/return-options — seller return address and allowed carriers for a return & refund."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "8. Declare return shipment",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Accept-Language",
+                                "value": "{{locale}}",
+                                "type": "text"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json",
+                                "type": "text"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"carrier_code\": \"SF\",\n    \"tracking_number\": \"SF1234567890\",\n    \"image_urls\": [\n        \"{{refund_evidence_url}}\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/v1/auth/refunds/{{refund_id}}/return-shipment",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "v1",
+                                "auth",
+                                "refunds",
+                                "{{refund_id}}",
+                                "return-shipment"
+                            ]
+                        },
+                        "description": "POST /v1/refunds/{id}/return-shipment. Body passed through to Elim. 422 = return shipment not accepted."
                     },
                     "response": []
                 }
@@ -6505,6 +6864,22 @@
             "key": "parcel_qr_payload",
             "value": "cargo-parcel:PCL-2026-00000001",
             "type": "string"
+        },
+        {
+            "key": "refund_id",
+            "value": ""
+        },
+        {
+            "key": "refund_line_item_id",
+            "value": ""
+        },
+        {
+            "key": "refund_evidence_url",
+            "value": ""
+        },
+        {
+            "key": "refund_lang",
+            "value": "en"
         }
     ]
 }

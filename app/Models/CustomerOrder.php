@@ -371,6 +371,11 @@ class CustomerOrder extends Model
         return $this->hasMany(CustomerOrderItem::class);
     }
 
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(CustomerOrderRefund::class, 'customer_order_id');
+    }
+
     public function statusHistories(): HasMany
     {
         return $this->hasMany(OrderStatusHistory::class, 'customer_order_id')

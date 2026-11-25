@@ -74,7 +74,7 @@ return [
         'api_key' => env('ELIM_API_KEY'),
         'webhook_secret' => env('ELIM_WEBHOOK_SECRET'),
         'webhook_id' => env('ELIM_WEBHOOK_ID'),
-        'payment_mode' => env('ELIM_PAYMENT_MODE', 'confirm'),
+        'payment_mode' => env('ELIM_PAYMENT_MODE', 'request'),
         'timeout' => env('ELIM_TIMEOUT', 20),
         'retries' => env('ELIM_RETRIES', 2),
         'retry_sleep' => env('ELIM_RETRY_SLEEP', 300),
@@ -95,7 +95,7 @@ return [
         'timeout' => env('RAPIDAPI_TIMEOUT', 20),
         'retries' => env('RAPIDAPI_RETRIES', 2),
         'retry_sleep' => env('RAPIDAPI_RETRY_SLEEP', 300),
-        'default_query' => env('RAPIDAPI_DEFAULT_QUERY', '手机'),
+        'default_query' => env('RAPIDAPI_DEFAULT_QUERY', 'æ‰‹æœº'),
         'cache' => [
             'products_ttl' => env('RAPIDAPI_PRODUCTS_CACHE_TTL', 900),
         ],

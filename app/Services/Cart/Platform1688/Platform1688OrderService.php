@@ -161,6 +161,9 @@ class Platform1688OrderService
             }
         }
 
+        $payload['idempotency_key'] ??= $this->checkoutService->idempotencyKey('alibaba', $items, $payload['line_items']);
+        $payload['client_order_id'] ??= $this->checkoutService->clientOrderId('alibaba', $items, $payload['line_items']);
+
         return $payload;
     }
 

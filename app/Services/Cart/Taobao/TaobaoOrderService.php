@@ -161,6 +161,9 @@ class TaobaoOrderService
             }
         }
 
+        $payload['idempotency_key'] ??= $this->checkoutService->idempotencyKey('taobao', $items, $payload['line_items']);
+        $payload['client_order_id'] ??= $this->checkoutService->clientOrderId('taobao', $items, $payload['line_items']);
+
         return $payload;
     }
 

@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\Cart\Platform1688\Platform1688CheckoutController
 use App\Http\Controllers\Api\V1\Cart\Taobao\TaobaoCartController;
 use App\Http\Controllers\Api\V1\Cart\Taobao\TaobaoCheckoutController;
 use App\Http\Controllers\Api\V1\Order\CustomerOrderController;
+use App\Http\Controllers\Api\V1\Order\OrderRefundController;
 use App\Http\Controllers\Api\V1\WarehouseController;
 use App\Http\Controllers\Api\V1\Webhooks\DcNextWebhookController;
 use App\Http\Controllers\Api\V1\Webhooks\ElimWebhookController;
@@ -91,6 +92,16 @@ Route::prefix('v1')->group(function () use ($publicCatalogRoutes) {
             Route::post('orders/{order}/refresh', [CustomerOrderController::class, 'refresh']);
             Route::post('orders/{order}/cancel', [CustomerOrderController::class, 'cancel']);
             Route::get('orders/{order}/logistics', [CustomerOrderController::class, 'logistics']);
+
+            // Elim Refunds API (Taobao / 1688 orders the customer owns).
+            Route::get('orders/{order}/refunds/options', [OrderRefundController::class, 'options']);
+            Route::post('orders/{order}/refunds/evidence', [OrderRefundController::class, 'evidence']);
+            Route::get('orders/{order}/refunds', [OrderRefundController::class, 'index']);
+            Route::post('orders/{order}/refunds', [OrderRefundController::class, 'store']);
+            Route::get('refunds/{refund}', [OrderRefundController::class, 'show']);
+            Route::post('refunds/{refund}/cancel', [OrderRefundController::class, 'cancel']);
+            Route::get('refunds/{refund}/return-options', [OrderRefundController::class, 'returnOptions']);
+            Route::post('refunds/{refund}/return-shipment', [OrderRefundController::class, 'returnShipment']);
 
             Route::prefix('taobao')->group(function () {
                 Route::get('cart', [TaobaoCartController::class, 'index']);

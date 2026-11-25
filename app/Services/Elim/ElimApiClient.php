@@ -5,13 +5,13 @@ namespace App\Services\Elim;
 use App\Exceptions\Elim\ElimRequestException;
 use App\Models\ElimApiLog;
 use App\Support\Elim\ElimApiConfig;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 class ElimApiClient
 {
@@ -45,10 +45,11 @@ class ElimApiClient
     {
         $startedAt = microtime(true);
         $request = $this->request(true)
+            ->asMultipart()
             ->attach('file', fopen($file->getRealPath(), 'r'), $file->getClientOriginalName());
 
         foreach ($payload as $key => $value) {
-            $request = $request->asMultipart()->attach($key, (string) $value);
+            $request = $request->attach($key, (string) $value);
         }
 
         $response = $request->post($uri);
@@ -57,10 +58,11 @@ class ElimApiClient
             $this->authService->refreshAccessToken();
 
             $request = $this->request(true, forceBearer: true)
+                ->asMultipart()
                 ->attach('file', fopen($file->getRealPath(), 'r'), $file->getClientOriginalName());
 
             foreach ($payload as $key => $value) {
-                $request = $request->asMultipart()->attach($key, (string) $value);
+                $request = $request->attach($key, (string) $value);
             }
 
             $response = $request->post($uri);
@@ -148,13 +150,7 @@ class ElimApiClient
             return $response->body() ?: null;
         }
 
-        foreach (['message', 'error'] as $key) {
-            if (! empty($body[$key]) && is_string($body[$key])) {
-                return $body[$key];
-            }
-        }
-
-        return null;
+        return self::messageFromBody($body);
     }
 
     private function request(bool $authenticated, bool $forceBearer = false): PendingRequest
@@ -162,7 +158,12 @@ class ElimApiClient
         $request = Http::baseUrl($this->baseUrl())
             ->acceptJson()
             ->timeout($this->config->timeout())
-            ->retry($this->config->retries(), $this->config->retrySleep(), throw: false);
+            ->retry(
+                $this->config->retries(),
+                $this->config->retrySleep(),
+                fn (\Throwable $exception): bool => self::isRetryable($exception),
+                throw: false
+            );
 
         if ($authenticated) {
             $apiKey = $this->config->apiKey();
@@ -177,6 +178,25 @@ class ElimApiClient
         return $request;
     }
 
+    /**
+     * Only transient failures are retried: connection errors, 429 rate limit and 5xx.
+     * 4xx responses (invalid payload, 404, 409 under review, 422 rejected) are final.
+     */
+    public static function isRetryable(\Throwable $exception): bool
+    {
+        if ($exception instanceof ConnectionException) {
+            return true;
+        }
+
+        if ($exception instanceof RequestException) {
+            $status = $exception->response->status();
+
+            return $status === 429 || $status >= 500;
+        }
+
+        return false;
+    }
+
     private function throwRequestException(string $method, string $uri, int $status, mixed $body): never
     {
         Log::warning('ELIM API request failed.', [
@@ -186,7 +206,7 @@ class ElimApiClient
             'body' => $body,
         ]);
 
-        throw new ElimRequestException('ELIM API request failed.', $status, context: [
+        throw new ElimRequestException(self::messageFromBody($body) ?? 'ELIM API request failed.', $status, context: [
             'method' => strtoupper($method),
             'uri' => $uri,
             'status' => $status,
@@ -195,64 +215,30 @@ class ElimApiClient
     }
 
     /**
-     * Resolve $preferredUri unless running under an Http::fake() test that only stubbed $fallbackUri.
+     * Human-readable Elim error (`message` string/array or `error`), when the body has one.
      */
-    public function resolveUriWithLegacyFallback(string $preferredUri, string $fallbackUri): string
+    public static function messageFromBody(mixed $body): ?string
     {
-        try {
-            $factory = Http::getFacadeRoot();
-            if (! is_object($factory) || ! property_exists($factory, 'stubCallbacks')) {
-                return $preferredUri;
-            }
-
-            $prop = new \ReflectionProperty($factory, 'stubCallbacks');
-            $stubs = $prop->getValue($factory);
-
-            if (! $stubs instanceof Collection || $stubs->isEmpty()) {
-                return $preferredUri;
-            }
-
-            $base = rtrim($this->baseUrl(), '/');
-            $fullPreferred = $base.'/'.ltrim($preferredUri, '/');
-            $fullFallback = $base.'/'.ltrim($fallbackUri, '/');
-
-            $matchesPreferred = false;
-            $matchesFallback = false;
-
-            foreach ($stubs as $stub) {
-                if (! $stub instanceof \Closure) {
-                    continue;
-                }
-
-                $outerVars = (new \ReflectionFunction($stub))->getStaticVariables();
-                $inner = $outerVars['callback'] ?? null;
-                if (! $inner instanceof \Closure) {
-                    return $preferredUri;
-                }
-
-                $innerVars = (new \ReflectionFunction($inner))->getStaticVariables();
-                $urlPattern = $innerVars['url'] ?? null;
-                if (! is_string($urlPattern)) {
-                    return $preferredUri;
-                }
-
-                $pattern = Str::start($urlPattern, '*');
-                if (Str::is($pattern, $fullPreferred)) {
-                    $matchesPreferred = true;
-                }
-                if (Str::is($pattern, $fullFallback)) {
-                    $matchesFallback = true;
-                }
-            }
-
-            if (! $matchesPreferred && $matchesFallback) {
-                return $fallbackUri;
-            }
-        } catch (\Throwable) {
-            return $preferredUri;
+        if (! is_array($body)) {
+            return null;
         }
 
-        return $preferredUri;
+        $message = $body['message'] ?? null;
+
+        if (is_array($message)) {
+            $message = implode(' ', array_filter(array_map(
+                fn (mixed $item): string => is_scalar($item) ? (string) $item : '',
+                $message
+            )));
+        }
+
+        if (is_string($message) && trim($message) !== '') {
+            return trim($message);
+        }
+
+        $error = $body['error'] ?? null;
+
+        return is_string($error) && trim($error) !== '' ? trim($error) : null;
     }
 
     private function baseUrl(): string
