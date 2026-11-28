@@ -321,6 +321,12 @@ class CustomerOrderLifecycleService
             'elim_order_id' => $order->elim_order_id,
             'payment_status' => $order->payment_status,
             'status' => $order->status,
+            'items_subtotal_tjs' => $order->itemsSubtotalTjs(),
+            'shipping_fee_cny' => (float) ($order->shipping_fee_cny ?? 0),
+            'shipping_fee_tjs' => $order->shippingFeeTjs(),
+            'elim_service_fee_cny' => (float) ($order->elim_service_fee_cny ?? 0),
+            'elim_service_fee_tjs' => $order->elimServiceFeeTjs(),
+            'exchange_rate' => (float) ($order->exchange_rate ?? 0),
             'final_amount' => $amountDue,
             'payment_method' => $order->payment_method,
             'wallet' => [

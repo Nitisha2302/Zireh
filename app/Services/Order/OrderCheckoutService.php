@@ -277,13 +277,75 @@ class OrderCheckoutService
                 ?? $data['total_amount_cny']
                 ?? 0
             ),
-            'service_fee_cny' => isset($data['service_fee_cny']) ? (float) $data['service_fee_cny'] : null,
+            'service_fee_cny' => $this->extractNullableFloat($data, [
+                'service_fee_cny',
+                'service_fee',
+                'total_service_fee',
+                'purchasing_service_fee',
+            ]),
             'preview_token' => isset($data['preview_token']) && is_string($data['preview_token']) && $data['preview_token'] !== ''
                 ? $data['preview_token']
                 : null,
             'shops' => is_array($data['shops'] ?? null) ? $data['shops'] : [],
             'unavailable_items' => $this->normalizeUnavailableItems($data['unavailable_items'] ?? []),
             'raw' => $response,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $keys
+     */
+    protected function extractNullableFloat(array $data, array $keys): ?float
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $data) && is_numeric($data[$key])) {
+                return round((float) $data[$key], 2);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Compute the full TJS breakdown including Elim domestic shipping and service fees.
+     *
+     * @return array{
+     *     exchange_rate: float,
+     *     items_subtotal_tjs: float,
+     *     shipping_fee_cny: float,
+     *     shipping_fee_tjs: float,
+     *     elim_service_fee_cny: float,
+     *     elim_service_fee_tjs: float,
+     *     elim_fees_total_tjs: float,
+     *     final_amount_tjs: float
+     * }
+     */
+    public function calculateOrderPricing(
+        float $itemsSubtotalTjs,
+        float $shippingFeeCny,
+        ?float $serviceFeeCny,
+        ?float $exchangeRate = null,
+    ): array {
+        $rate = $exchangeRate ?? $this->currencyExchangeService->getRate();
+        $shippingFeeCny = round(max($shippingFeeCny, 0), 2);
+        $serviceFeeCny = round(max((float) ($serviceFeeCny ?? 0), 0), 2);
+
+        $shippingFeeTjs = round($shippingFeeCny * $rate, 2);
+        $serviceFeeTjs = round($serviceFeeCny * $rate, 2);
+        $elimFeesTotalTjs = round($shippingFeeTjs + $serviceFeeTjs, 2);
+        $itemsSubtotalTjs = round($itemsSubtotalTjs, 2);
+        $finalAmountTjs = round($itemsSubtotalTjs + $elimFeesTotalTjs, 2);
+
+        return [
+            'exchange_rate' => $rate,
+            'items_subtotal_tjs' => $itemsSubtotalTjs,
+            'shipping_fee_cny' => $shippingFeeCny,
+            'shipping_fee_tjs' => $shippingFeeTjs,
+            'elim_service_fee_cny' => $serviceFeeCny,
+            'elim_service_fee_tjs' => $serviceFeeTjs,
+            'elim_fees_total_tjs' => $elimFeesTotalTjs,
+            'final_amount_tjs' => $finalAmountTjs,
         ];
     }
 
@@ -374,17 +436,21 @@ class OrderCheckoutService
         $orderData = $createResponse['data'] ?? $createResponse;
         $platform = Platform::query()->where('code', $platformCode)->firstOrFail();
         $receiverAddress = ElimWarehouseAddress::get();
-        $finalAmountTjs = round((float) $items->sum('final_amount_tjs'), 2);
+        $itemsSubtotalTjs = round((float) $items->sum('final_amount_tjs'), 2);
 
-        if ($finalAmountTjs <= 0) {
+        if ($itemsSubtotalTjs <= 0) {
             throw ValidationException::withMessages([
                 'cart' => [__('api.cart_final_amount_invalid')],
             ]);
         }
 
+        $isElimPlatform = $platformCode !== UserCartItem::PLATFORM_JD;
         $goodsSubtotalCny = (float) $parsed['goods_subtotal_cny'];
-        $shippingFeeCny = (float) ($parsed['shipping_fee_cny'] ?? 0);
-        $serviceFeeCny = isset($parsed['service_fee_cny']) ? (float) $parsed['service_fee_cny'] : null;
+        $shippingFeeCny = $isElimPlatform ? (float) ($parsed['shipping_fee_cny'] ?? 0) : 0.0;
+        $serviceFeeCny = $isElimPlatform && isset($parsed['service_fee_cny'])
+            ? (float) $parsed['service_fee_cny']
+            : null;
+        $pricing = $this->calculateOrderPricing($itemsSubtotalTjs, $shippingFeeCny, $serviceFeeCny);
         $slab = $this->platformCommissionService->findActiveSlabOrNull($platform, $goodsSubtotalCny);
         $commissionPercentage = $slab ? (float) $slab->commission_percentage : 0;
         $commissionAmount = $slab
@@ -418,9 +484,9 @@ class OrderCheckoutService
             'commission_percentage' => $commissionPercentage,
             'commission_amount' => $commissionAmount,
             'customer_total_cny' => $customerTotalCny,
-            'exchange_rate' => $this->currencyExchangeService->getRate(),
-            'customer_total_tjs' => $finalAmountTjs,
-            'final_amount_tjs' => $finalAmountTjs,
+            'exchange_rate' => $pricing['exchange_rate'],
+            'customer_total_tjs' => $pricing['final_amount_tjs'],
+            'final_amount_tjs' => $pricing['final_amount_tjs'],
             'receiver_address' => $receiverAddress,
             'warehouse_snapshot' => $context->warehouseSnapshot(),
             'address_snapshot' => $context->address ? $context->addressSnapshot() : null,
@@ -482,7 +548,7 @@ class OrderCheckoutService
                 $user,
                 $order,
                 $amountDue,
-                'Checkout payment for order '.($order->elim_order_id ?: '#'.$order->id)
+                $this->walletPaymentDescription($order)
             );
         }
 
@@ -592,6 +658,31 @@ class OrderCheckoutService
                 'walletTransaction',
             ]);
         });
+    }
+
+    public function walletPaymentDescription(CustomerOrder $order): string
+    {
+        $base = 'Checkout payment for order '.($order->elim_order_id ?: '#'.$order->id);
+        $parts = [];
+
+        if ($order->shippingFeeTjs() > 0) {
+            $parts[] = sprintf('Shipping: %.2f TJS', $order->shippingFeeTjs());
+        }
+
+        if ($order->elimServiceFeeTjs() > 0) {
+            $parts[] = sprintf('Service: %.2f TJS', $order->elimServiceFeeTjs());
+        }
+
+        if ($parts === []) {
+            return $base;
+        }
+
+        return sprintf(
+            '%s (Items: %.2f TJS, %s)',
+            $base,
+            $order->itemsSubtotalTjs(),
+            implode(', ', $parts)
+        );
     }
 
     public function convertTjsToCny(float $tjs): float

@@ -1,7 +1,11 @@
 <?php
 
 use App\Http\Resources\Api\V1\Cart\Taobao\TaobaoCartItemResource;
+use App\Models\Admin;
 use App\Models\CustomerOrder;
+use App\Models\OrderStatus;
+use App\Models\Platform;
+use App\Models\Setting;
 use App\Models\ShippingMethod;
 use App\Models\User;
 use App\Models\UserCartItem;
@@ -10,8 +14,10 @@ use App\Services\Cart\Taobao\TaobaoCartService;
 use App\Services\Cart\Taobao\TaobaoOrderService;
 use App\Services\Elim\TaobaoService;
 use App\Services\Wallet\WalletService;
+use App\Support\Elim\ElimWarehouseAddress;
 use Database\Seeders\OrderStatusSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
@@ -20,15 +26,15 @@ beforeEach(function () {
     $this->seed(OrderStatusSeeder::class);
     config(['services.elim.demo_mode' => true]);
 
-    \App\Models\Platform::create([
+    Platform::create([
         'code' => 'taobao',
         'name' => ['en' => 'Taobao'],
         'logo' => [],
         'is_available' => true,
     ]);
 
-    \App\Models\Setting::create([
-        'key' => \App\Support\Elim\ElimWarehouseAddress::SETTING_KEY,
+    Setting::create([
+        'key' => ElimWarehouseAddress::SETTING_KEY,
         'value' => json_encode([
             'name' => 'China WH',
             'phone' => '02812345678',
@@ -148,7 +154,12 @@ it('returns checkout preview with final_amount for a single cart line', function
         'payment_method' => CustomerOrder::PAYMENT_METHOD_ONLINE,
     ]);
 
-    expect($preview['final_amount'])->toBe(175.25)
+    expect($preview['items_subtotal_tjs'])->toBe(175.25)
+        ->and($preview['shipping_fee_cny'])->toBe(10.0)
+        ->and($preview['shipping_fee_tjs'])->toBe(15.0)
+        ->and($preview['elim_service_fee_cny'])->toBe(5.0)
+        ->and($preview['elim_service_fee_tjs'])->toBe(7.5)
+        ->and($preview['final_amount'])->toBe(197.75)
         ->and($preview['cart_item_id'])->toBe($cartItem->id)
         ->and($preview['items'])->toHaveCount(1)
         ->and($preview)->not->toHaveKey('commission')
@@ -225,7 +236,10 @@ it('checks out one cart line and leaves other lines in cart', function () {
         'payment_method' => CustomerOrder::PAYMENT_METHOD_ONLINE,
     ]);
 
-    expect((float) $order->final_amount_tjs)->toBe(120.5)
+    expect((float) $order->final_amount_tjs)->toBe(143.0)
+        ->and($order->itemsSubtotalTjs())->toBe(120.5)
+        ->and($order->shippingFeeTjs())->toBe(15.0)
+        ->and($order->elimServiceFeeTjs())->toBe(7.5)
         ->and(UserCartItem::query()->where('user_id', $user->id)->count())->toBe(1)
         ->and(UserCartItem::query()->find($lineTwo->id))->not->toBeNull();
 
@@ -235,7 +249,8 @@ it('checks out one cart line and leaves other lines in cart', function () {
         'payment_method' => CustomerOrder::PAYMENT_METHOD_ONLINE,
     ]);
 
-    expect((float) $secondOrder->final_amount_tjs)->toBe(229.5)
+    expect((float) $secondOrder->final_amount_tjs)->toBe(252.0)
+        ->and($secondOrder->itemsSubtotalTjs())->toBe(229.5)
         ->and(UserCartItem::query()->where('user_id', $user->id)->count())->toBe(0)
         ->and($secondOrder->id)->not->toBe($order->id);
 });
@@ -286,7 +301,8 @@ it('creates one order for a single line with quantity greater than one', functio
         'payment_method' => CustomerOrder::PAYMENT_METHOD_ONLINE,
     ]);
 
-    expect((float) $order->final_amount_tjs)->toBe(240.0)
+    expect((float) $order->final_amount_tjs)->toBe(262.5)
+        ->and($order->itemsSubtotalTjs())->toBe(240.0)
         ->and($order->items)->toHaveCount(1)
         ->and($order->items->first()->quantity)->toBe(2);
 });
@@ -309,7 +325,7 @@ it('rejects checkout for another users cart item', function () {
     ]);
 
     expect(fn () => app(TaobaoCartService::class)->resolveCartItem($other, $cartItem->id))
-        ->toThrow(\Illuminate\Validation\ValidationException::class);
+        ->toThrow(ValidationException::class);
 });
 
 function mockTaobaoProductDetail(): array
@@ -420,7 +436,7 @@ it('debits wallet for quantity-scaled line total on checkout', function () {
         $user,
         500,
         'Seed',
-        \App\Models\Admin::create([
+        Admin::create([
             'name' => 'A',
             'username' => 'a',
             'email' => 'a@test.com',
@@ -448,25 +464,31 @@ it('debits wallet for quantity-scaled line total on checkout', function () {
         'payment_method' => CustomerOrder::PAYMENT_METHOD_WALLET,
     ]);
 
-    expect((float) $order->final_amount_tjs)->toBe(200.0)
-        ->and((float) app(WalletService::class)->getBalance($user))->toBe(300.0);
+    expect((float) $order->final_amount_tjs)->toBe(222.5)
+        ->and($order->itemsSubtotalTjs())->toBe(200.0)
+        ->and($order->shippingFeeTjs())->toBe(15.0)
+        ->and($order->elimServiceFeeTjs())->toBe(7.5)
+        ->and((float) app(WalletService::class)->getBalance($user))->toBe(277.5)
+        ->and($order->walletTransaction?->description)->toContain('Shipping: 15.00 TJS')
+        ->and($order->walletTransaction?->description)->toContain('Service: 7.50 TJS');
 });
 
-it('exposes final_amount only in order api response', function () {
+it('exposes final_amount and elim shipping/service fee breakdown in order and payment-preview api responses', function () {
     $user = User::factory()->create();
     $order = CustomerOrder::create([
         'user_id' => $user->id,
         'platform' => 'taobao',
         'elim_order_id' => 'ORD-DEMO-1',
-        'status' => \App\Models\OrderStatus::CODE_PAID,
+        'status' => OrderStatus::CODE_PAID,
         'payment_status' => 'paid',
         'goods_subtotal_cny' => 100,
         'shipping_fee_cny' => 10,
         'elim_service_fee_cny' => 5,
+        'exchange_rate' => 1.5,
         'commission_amount' => 3,
         'customer_total_cny' => 118,
-        'customer_total_tjs' => 350,
-        'final_amount_tjs' => 350,
+        'customer_total_tjs' => 372.5,
+        'final_amount_tjs' => 372.5,
         'receiver_address' => ['name' => 'WH'],
     ]);
 
@@ -474,8 +496,21 @@ it('exposes final_amount only in order api response', function () {
 
     $this->getJson("/api/v1/auth/taobao/orders/{$order->id}")
         ->assertOk()
-        ->assertJsonPath('data.final_amount', 350)
+        ->assertJsonPath('data.final_amount', 372.5)
+        ->assertJsonPath('data.items_subtotal_tjs', 350)
+        ->assertJsonPath('data.shipping_fee_cny', 10)
+        ->assertJsonPath('data.shipping_fee_tjs', 15)
+        ->assertJsonPath('data.elim_service_fee_cny', 5)
+        ->assertJsonPath('data.elim_service_fee_tjs', 7.5)
         ->assertJsonMissingPath('data.commission')
-        ->assertJsonMissingPath('data.customer_total_tjs')
-        ->assertJsonMissingPath('data.goods_subtotal_cny');
+        ->assertJsonMissingPath('data.customer_total_tjs');
+
+    $this->getJson("/api/v1/auth/orders/{$order->id}/payment-preview")
+        ->assertOk()
+        ->assertJsonPath('data.final_amount', 372.5)
+        ->assertJsonPath('data.items_subtotal_tjs', 350)
+        ->assertJsonPath('data.shipping_fee_cny', 10)
+        ->assertJsonPath('data.shipping_fee_tjs', 15)
+        ->assertJsonPath('data.elim_service_fee_cny', 5)
+        ->assertJsonPath('data.elim_service_fee_tjs', 7.5);
 });

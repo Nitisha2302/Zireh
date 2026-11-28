@@ -39,16 +39,28 @@ class TaobaoOrderService
             ]);
         }
 
+        $pricing = $this->checkoutService->calculateOrderPricing(
+            round((float) $item->final_amount_tjs, 2),
+            (float) ($parsed['shipping_fee_cny'] ?? 0),
+            $parsed['service_fee_cny'] ?? null
+        );
+
         return [
             'platform' => UserCartItem::PLATFORM_TAOBAO,
             'cart_item_id' => $item->id,
             'demo_mode' => $this->checkoutService->isDemoMode(),
             'items' => $items->values()->all(),
             'checkout' => $context->toPreviewArray(),
-            'final_amount' => round((float) $item->final_amount_tjs, 2),
+            'items_subtotal_tjs' => $pricing['items_subtotal_tjs'],
+            'final_amount' => $pricing['final_amount_tjs'],
             'preview_token' => $parsed['preview_token'] ?? null,
             'goods_subtotal_cny' => $parsed['goods_subtotal_cny'] ?? 0,
-            'shipping_fee_cny' => $parsed['shipping_fee_cny'] ?? 0,
+            'shipping_fee_cny' => $pricing['shipping_fee_cny'],
+            'shipping_fee_tjs' => $pricing['shipping_fee_tjs'],
+            'elim_service_fee_cny' => $pricing['elim_service_fee_cny'],
+            'elim_service_fee_tjs' => $pricing['elim_service_fee_tjs'],
+            'elim_fees_total_tjs' => $pricing['elim_fees_total_tjs'],
+            'exchange_rate' => $pricing['exchange_rate'],
         ];
     }
 

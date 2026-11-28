@@ -287,6 +287,38 @@ class CustomerOrder extends Model
         return round((float) ($this->final_amount_tjs ?? $this->customer_total_tjs ?? 0), 2);
     }
 
+    public function shippingFeeTjs(): float
+    {
+        $rate = (float) ($this->exchange_rate ?? 0);
+        $feeCny = (float) ($this->shipping_fee_cny ?? 0);
+
+        if ($rate <= 0 || $feeCny <= 0) {
+            return 0.0;
+        }
+
+        return round($feeCny * $rate, 2);
+    }
+
+    public function elimServiceFeeTjs(): float
+    {
+        $rate = (float) ($this->exchange_rate ?? 0);
+        $feeCny = (float) ($this->elim_service_fee_cny ?? 0);
+
+        if ($rate <= 0 || $feeCny <= 0) {
+            return 0.0;
+        }
+
+        return round($feeCny * $rate, 2);
+    }
+
+    public function itemsSubtotalTjs(): float
+    {
+        return round(
+            max(0.0, $this->paymentAmountTjs() - $this->shippingFeeTjs() - $this->elimServiceFeeTjs()),
+            2
+        );
+    }
+
     public function isCancellable(): bool
     {
         return $this->status === OrderStatus::CODE_PAID
