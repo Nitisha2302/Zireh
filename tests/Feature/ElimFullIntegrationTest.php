@@ -471,7 +471,8 @@ it('parses official Elim preview fields and forwards preview_token, product_ref,
     });
 
     $createdOrder = CustomerOrder::query()->where('elim_order_id', 'ORD202611030001')->firstOrFail();
-    expect((float) $createdOrder->customer_total_cny)->toBe(225.0);
+    expect((float) $createdOrder->elim_service_fee_cny)->toBe(2.0)
+        ->and((float) $createdOrder->customer_total_cny)->toBe(227.0);
 });
 
 it('sends the exact Elim preview body with platform, receiver_address (incl. town) and minimal line_items', function () {

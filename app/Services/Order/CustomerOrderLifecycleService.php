@@ -766,6 +766,7 @@ class CustomerOrderLifecycleService
         ];
 
         if ($elimStatus !== null && $elimStatus !== '') {
+            $updates['elim_status'] = trim($elimStatus);
             $mappedStatus = OrderStatus::mapFromElimStatus($elimStatus);
 
             if ($mappedStatus !== null && $this->shouldApplyElimStatusTransition($lockedOrder->status, $mappedStatus)) {

@@ -258,14 +258,28 @@ class OrderCheckoutService
     {
         $data = $response['data'] ?? $response;
 
+        $goodsSubtotalCny = (float) (
+            $data['total_product_amount']
+            ?? $data['goods_amount_cny']
+            ?? $data['goods_amount']
+            ?? $data['goods_subtotal']
+            ?? 0
+        );
+
+        $serviceFeeCny = $this->extractNullableFloat($data, [
+            'service_fee_cny',
+            'service_fee',
+            'total_service_fee',
+            'purchasing_service_fee',
+        ]);
+
+        if ($serviceFeeCny === null) {
+            $estimated = app(ElimApiConfig::class)->estimateServiceFeeCny($goodsSubtotalCny);
+            $serviceFeeCny = $estimated > 0 ? $estimated : null;
+        }
+
         return [
-            'goods_subtotal_cny' => (float) (
-                $data['total_product_amount']
-                ?? $data['goods_amount_cny']
-                ?? $data['goods_amount']
-                ?? $data['goods_subtotal']
-                ?? 0
-            ),
+            'goods_subtotal_cny' => $goodsSubtotalCny,
             'shipping_fee_cny' => (float) (
                 $data['total_post_fee']
                 ?? $data['shipping_fee_cny']
@@ -277,12 +291,7 @@ class OrderCheckoutService
                 ?? $data['total_amount_cny']
                 ?? 0
             ),
-            'service_fee_cny' => $this->extractNullableFloat($data, [
-                'service_fee_cny',
-                'service_fee',
-                'total_service_fee',
-                'purchasing_service_fee',
-            ]),
+            'service_fee_cny' => $serviceFeeCny,
             'preview_token' => isset($data['preview_token']) && is_string($data['preview_token']) && $data['preview_token'] !== ''
                 ? $data['preview_token']
                 : null,
@@ -464,6 +473,13 @@ class OrderCheckoutService
             0.0
         );
 
+        $initialElimStatus = $isElimPlatform
+            ? ($orderData['status'] ?? $createResponse['status'] ?? null)
+            : null;
+        $initialElimStatus = is_string($initialElimStatus) && trim($initialElimStatus) !== ''
+            ? trim($initialElimStatus)
+            : null;
+
         $order = CustomerOrder::query()->create([
             'user_id' => $user->id,
             'warehouse_id' => $context->warehouse->id,
@@ -472,6 +488,7 @@ class OrderCheckoutService
             'platform_id' => $platform->id,
             'platform' => $platformCode,
             'elim_order_id' => (string) ($orderData['id'] ?? $orderData['order_id'] ?? $createResponse['id'] ?? $createResponse['order_id'] ?? ''),
+            'elim_status' => $initialElimStatus,
             'status' => OrderStatus::CODE_PAID,
             'payment_status' => (string) ($orderData['payment_status'] ?? 'unpaid'),
             'payment_method' => $context->paymentMethod,
@@ -614,8 +631,13 @@ class OrderCheckoutService
             ]);
         }
 
+        $paymentElimStatus = $paymentResponse['status'] ?? ($paymentResponse['data']['status'] ?? null);
+
         $order->update([
             'payment_status' => $resolvedPaymentStatus,
+            'elim_status' => is_string($paymentElimStatus) && trim($paymentElimStatus) !== ''
+                ? trim($paymentElimStatus)
+                : $order->elim_status,
             'paid_at' => $resolvedPaymentStatus === CustomerOrder::PAYMENT_STATUS_PAID
                 ? ($paymentResponse['paid_at'] ?? now())
                 : $order->paid_at,

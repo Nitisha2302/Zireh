@@ -26,6 +26,10 @@ class ElimApiConfig
 
     public const SETTING_DEMO_MODE = 'elim_demo_mode';
 
+    public const SETTING_SERVICE_FEE_PERCENT = 'elim_service_fee_percent';
+
+    public const SETTING_SERVICE_FEE_MIN_CNY = 'elim_service_fee_min_cny';
+
     public const PAYMENT_MODE_CONFIRM = 'confirm';
 
     public const PAYMENT_MODE_REQUEST = 'request';
@@ -95,6 +99,32 @@ class ElimApiConfig
             : self::PAYMENT_MODE_REQUEST;
     }
 
+    public function serviceFeePercent(): float
+    {
+        $value = $this->configuration()['service_fee_percent'] ?? 0;
+
+        return is_numeric($value) ? max(0.0, (float) $value) : 0.0;
+    }
+
+    public function serviceFeeMinCny(): float
+    {
+        $value = $this->configuration()['service_fee_min_cny'] ?? 2.0;
+
+        return is_numeric($value) ? max(0.0, (float) $value) : 2.0;
+    }
+
+    public function estimateServiceFeeCny(float $goodsSubtotalCny): float
+    {
+        $percent = $this->serviceFeePercent();
+        $minCny = $this->serviceFeeMinCny();
+
+        $percentFee = $percent > 0
+            ? round(max($goodsSubtotalCny, 0.0) * ($percent / 100), 2)
+            : 0.0;
+
+        return round(max($percentFee, $minCny), 2);
+    }
+
     public function credentialsFingerprint(): string
     {
         return substr(
@@ -157,6 +187,8 @@ class ElimApiConfig
             'webhook_id' => SettingHelper::get(self::SETTING_WEBHOOK_ID, config('services.elim.webhook_id')),
             'payment_mode' => SettingHelper::get(self::SETTING_PAYMENT_MODE, config('services.elim.payment_mode', self::PAYMENT_MODE_REQUEST)),
             'demo_mode' => $this->demoModeEnabled(),
+            'service_fee_percent' => SettingHelper::get(self::SETTING_SERVICE_FEE_PERCENT, config('services.elim.service_fee_percent', 0)),
+            'service_fee_min_cny' => SettingHelper::get(self::SETTING_SERVICE_FEE_MIN_CNY, config('services.elim.service_fee_min_cny', 2.0)),
         ];
     }
 

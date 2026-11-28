@@ -134,6 +134,18 @@
                         @error('elim_webhook_secret') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         <div class="form-text">Endpoint: <code>{{ route('webhooks.elim') }}</code></div>
                     </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Elim Service Fee (%)</label>
+                        <input type="number" step="0.01" min="0" max="100" class="form-control @error('elim_service_fee_percent') is-invalid @enderror" wire:model="elim_service_fee_percent">
+                        @error('elim_service_fee_percent') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        <div class="form-text">Fallback % used during checkout preview when Elim does not return <code>service_fee_cny</code>.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Elim Minimum Service Fee (CNY)</label>
+                        <input type="number" step="0.01" min="0" class="form-control @error('elim_service_fee_min_cny') is-invalid @enderror" wire:model="elim_service_fee_min_cny">
+                        @error('elim_service_fee_min_cny') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        <div class="form-text">Minimum Elim service fee in CNY charged upfront during preview &amp; checkout (e.g. 2.00 CNY).</div>
+                    </div>
                     <div class="col-12">
                         <div class="card bg-label-warning border-0">
                             <div class="card-body">

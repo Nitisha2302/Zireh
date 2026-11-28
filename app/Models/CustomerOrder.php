@@ -127,6 +127,7 @@ class CustomerOrder extends Model
         'platform_id',
         'platform',
         'elim_order_id',
+        'elim_status',
         'parcel_code',
         'status',
         'payment_status',
@@ -329,6 +330,59 @@ class CustomerOrder extends Model
     public function hasBeenRefundedOnCancellation(): bool
     {
         return $this->cancellation_refund_transaction_id !== null;
+    }
+
+    public function resolvedElimStatus(): ?string
+    {
+        if (is_string($this->elim_status) && trim($this->elim_status) !== '') {
+            return trim($this->elim_status);
+        }
+
+        foreach ([$this->elim_detail_snapshot, $this->elim_create_snapshot] as $snapshot) {
+            if (! is_array($snapshot)) {
+                continue;
+            }
+
+            $candidate = $snapshot['data']['status'] ?? $snapshot['status'] ?? null;
+
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return trim($candidate);
+            }
+        }
+
+        return null;
+    }
+
+    public function isPreChinaWarehouse(): bool
+    {
+        return $this->status === OrderStatus::CODE_PAID
+            && ! $this->is_demo_order
+            && $this->platform !== UserCartItem::PLATFORM_JD
+            && $this->resolvedElimStatus() !== null;
+    }
+
+    public function statusSource(): string
+    {
+        return $this->isPreChinaWarehouse() ? 'elim' : 'cargo';
+    }
+
+    public function displayStatusLabel(?string $locale = null): string
+    {
+        if ($this->isPreChinaWarehouse()) {
+            return OrderStatus::elimStatusLabel((string) $this->resolvedElimStatus(), $locale);
+        }
+
+        return $this->orderStatus?->label($locale)
+            ?? (string) str($this->status)->replace('_', ' ')->title();
+    }
+
+    public function displayStatusColor(): string
+    {
+        if ($this->isPreChinaWarehouse()) {
+            return OrderStatus::elimStatusColor((string) $this->resolvedElimStatus());
+        }
+
+        return $this->orderStatus?->color ?? 'secondary';
     }
 
     public function user(): BelongsTo

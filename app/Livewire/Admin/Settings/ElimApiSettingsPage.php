@@ -30,6 +30,10 @@ class ElimApiSettingsPage extends Component
 
     public string $elim_payment_mode = ElimApiConfig::PAYMENT_MODE_REQUEST;
 
+    public string $elim_service_fee_percent = '0';
+
+    public string $elim_service_fee_min_cny = '2';
+
     public bool $passwordConfigured = false;
 
     public bool $apiKeyConfigured = false;
@@ -78,6 +82,8 @@ class ElimApiSettingsPage extends Component
         );
         $this->elim_payment_mode = app(ElimApiConfig::class)->paymentMode();
         $this->demo_mode_enabled = app(ElimApiConfig::class)->demoModeEnabled();
+        $this->elim_service_fee_percent = (string) app(ElimApiConfig::class)->serviceFeePercent();
+        $this->elim_service_fee_min_cny = (string) app(ElimApiConfig::class)->serviceFeeMinCny();
     }
 
     public function save(): void
@@ -88,6 +94,8 @@ class ElimApiSettingsPage extends Component
             'elim_base_url' => ['required', 'url'],
             'elim_email' => $hasApiKey ? ['nullable', 'email'] : ['required', 'email'],
             'elim_payment_mode' => ['required', 'in:confirm,request'],
+            'elim_service_fee_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'elim_service_fee_min_cny' => ['required', 'numeric', 'min:0', 'max:10000'],
         ];
 
         if (! $hasApiKey && (! $this->passwordConfigured || $this->elim_password !== '')) {
@@ -147,6 +155,16 @@ class ElimApiSettingsPage extends Component
         Setting::updateOrCreate(
             ['key' => ElimApiConfig::SETTING_DEMO_MODE],
             ['value' => $this->demo_mode_enabled ? '1' : '0']
+        );
+
+        Setting::updateOrCreate(
+            ['key' => ElimApiConfig::SETTING_SERVICE_FEE_PERCENT],
+            ['value' => (string) (float) $this->elim_service_fee_percent]
+        );
+
+        Setting::updateOrCreate(
+            ['key' => ElimApiConfig::SETTING_SERVICE_FEE_MIN_CNY],
+            ['value' => (string) (float) $this->elim_service_fee_min_cny]
         );
 
         app(ElimApiConfig::class)->refreshAfterSettingsUpdate();

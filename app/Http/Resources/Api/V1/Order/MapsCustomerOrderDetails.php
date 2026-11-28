@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1\Order;
 
 use App\Http\Resources\Api\V1\WarehouseResource;
+use App\Models\OrderStatus;
 
 trait MapsCustomerOrderDetails
 {
@@ -47,9 +48,14 @@ trait MapsCustomerOrderDetails
             ];
         }
 
+        $elimStatus = $this->resolvedElimStatus();
+
         return [
             'payment_method' => $this->payment_method,
             'is_demo_order' => (bool) $this->is_demo_order,
+            'elim_status' => $elimStatus,
+            'elim_status_label' => $elimStatus !== null ? OrderStatus::elimStatusLabel($elimStatus) : null,
+            'status_source' => $this->statusSource(),
             'parcel_code' => $this->parcel_code,
             'parcel_qr_payload' => $this->parcelQrPayload(),
             'parcel_tracking_id' => $this->parcel_tracking_id,

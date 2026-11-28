@@ -152,4 +152,29 @@ class OrderStatus extends Model
             default => null,
         };
     }
+
+    public static function elimStatusLabel(string $elimStatus, ?string $locale = null): string
+    {
+        $normalized = strtolower(trim($elimStatus));
+        $key = 'api.elim_status_'.$normalized;
+        $translated = __($key, [], $locale ?? app()->getLocale());
+
+        if ($translated !== $key) {
+            return $translated;
+        }
+
+        return (string) str($normalized)->replace(['_', '-'], ' ')->title();
+    }
+
+    public static function elimStatusColor(string $elimStatus): string
+    {
+        return match (strtolower(trim($elimStatus))) {
+            'creating', 'pending', 'pending_payment' => 'warning',
+            'ordered', 'paid', 'processing' => 'info',
+            'shipped', 'in_transit' => 'primary',
+            'completed', 'delivered' => 'success',
+            'cancelled', 'closed', 'refunded' => 'danger',
+            default => 'secondary',
+        };
+    }
 }
