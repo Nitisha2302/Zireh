@@ -64,10 +64,9 @@
                             </td>
                             <td><span class="badge bg-label-info text-uppercase">{{ $order->platform }}</span></td>
                             <td>
-                                @if ($order->orderStatus)
-                                    <span class="badge {{ $order->orderStatus->badgeClass() }}">{{ $order->orderStatus->name }}</span>
-                                @else
-                                    <span class="badge bg-label-secondary">{{ $order->status }}</span>
+                                <span class="badge bg-label-{{ $order->displayStatusColor() }}">{{ $order->displayStatusLabel() }}</span>
+                                @if ($order->isPreChinaWarehouse())
+                                    <div class="small text-body-secondary mt-1">Elim: <code>{{ $order->resolvedElimStatus() }}</code></div>
                                 @endif
                             </td>
                             <td><span class="badge bg-label-warning">{{ trans()->has('admin.payment_status_'.$order->payment_status) ? __('admin.payment_status_'.$order->payment_status) : $order->payment_status }}</span></td>

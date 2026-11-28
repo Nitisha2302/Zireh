@@ -37,12 +37,17 @@
                     <p class="mb-2"><strong>{{ __('admin.platforms') }}:</strong> <span class="text-uppercase">{{ $order->platform }}</span></p>
                     <p class="mb-2">
                         <strong>{{ __('admin.status') }}:</strong>
-                        @if ($order->orderStatus)
-                            <span class="badge {{ $order->orderStatus->badgeClass() }}">{{ $order->orderStatus->name }}</span>
-                        @else
-                            {{ $order->status }}
-                        @endif
+                        <span class="badge bg-label-{{ $order->displayStatusColor() }}">{{ $order->displayStatusLabel() }}</span>
                     </p>
+                    @if ($order->resolvedElimStatus())
+                        <p class="mb-2">
+                            <strong>Elim Status:</strong>
+                            <span class="badge bg-label-{{ \App\Models\OrderStatus::elimStatusColor($order->resolvedElimStatus()) }}">
+                                {{ \App\Models\OrderStatus::elimStatusLabel($order->resolvedElimStatus()) }}
+                            </span>
+                            <small class="text-body-secondary">({{ $order->resolvedElimStatus() }})</small>
+                        </p>
+                    @endif
                     <p class="mb-2"><strong>{{ __('admin.payment') }}:</strong>
                         {{ trans()->has('admin.payment_status_'.$order->payment_status) ? __('admin.payment_status_'.$order->payment_status) : $order->payment_status }}
                         ({{ trans()->has('admin.payment_method_'.$order->payment_method) ? __('admin.payment_method_'.$order->payment_method) : $order->payment_method }})
@@ -80,6 +85,10 @@
                         <span class="text-body-secondary d-block">{{ __('admin.customer_paid') }}</span>
                         <span class="fw-semibold fs-5">{{ number_format($profit['revenue_tjs'], 2) }} TJS</span>
                     </p>
+                    @if ($order->shippingFeeTjs() > 0 || $order->elimServiceFeeTjs() > 0)
+                        <p class="mb-1 text-body-secondary">Elim Shipping: {{ number_format($order->shippingFeeTjs(), 2) }} TJS (¥{{ number_format((float) $order->shipping_fee_cny, 2) }})</p>
+                        <p class="mb-2 text-body-secondary">Elim Service Fee: {{ number_format($order->elimServiceFeeTjs(), 2) }} TJS (¥{{ number_format((float) $order->elim_service_fee_cny, 2) }})</p>
+                    @endif
                     <p class="mb-1 text-body-secondary">{{ __('admin.commission_slab') }}: {{ $profit['commission_range_label'] ?: '—' }}</p>
                     <p class="mb-0 text-body-secondary">{{ __('admin.commission_percent') }}: {{ $profit['commission_percentage'] !== null ? number_format($profit['commission_percentage'], 2).'%' : '—' }}</p>
                 </div>
@@ -164,6 +173,59 @@
             </table>
         </div>
     </div>
+
+    @if ($order->elim_order_id && ! $order->is_demo_order && in_array($order->platform, ['taobao', '1688'], true))
+        <div class="card mt-4">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h5 class="mb-0">China Domestic Logistics (Elim)</h5>
+                <div class="d-flex align-items-center gap-2">
+                    @if ($order->platform === 'taobao')
+                        <input type="text" class="form-control form-control-sm" style="width: 180px;" wire:model="logisticsPackageId" placeholder="Package ID (Taobao)">
+                    @endif
+                    <button type="button" class="btn btn-sm btn-label-primary" wire:click="fetchElimLogistics" wire:loading.attr="disabled" wire:target="fetchElimLogistics">
+                        <i class="icon-base ti tabler-truck me-1"></i> Fetch Logistics
+                    </button>
+                </div>
+            </div>
+            @if ($elimLogistics !== null)
+                <div class="card-body">
+                    <pre class="mb-0 small bg-body-tertiary p-3 rounded" style="max-height: 280px; overflow: auto;">{{ json_encode($elimLogistics, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                </div>
+            @endif
+        </div>
+    @endif
+
+    @if ($order->refunds->isNotEmpty())
+        <div class="card mt-4">
+            <div class="card-header"><h5 class="mb-0">Order Refunds (Elim)</h5></div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Refund ID</th>
+                            <th>Status</th>
+                            <th>Type</th>
+                            <th>Reason</th>
+                            <th>Return Tracking</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($order->refunds as $refund)
+                            <tr>
+                                <td><code>{{ $refund->elim_refund_id ?: '#'.$refund->id }}</code></td>
+                                <td><span class="badge bg-label-info">{{ $refund->status }}</span></td>
+                                <td>{{ $refund->refund_type ?: '—' }}</td>
+                                <td>{{ $refund->reason ?: '—' }}</td>
+                                <td>{{ $refund->return_tracking_number ? trim(($refund->return_carrier_code ?? '').' '.$refund->return_tracking_number) : '—' }}</td>
+                                <td>{{ $refund->created_at?->translatedFormat('d M Y H:i') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
 
     @if ($order->remark)
         <div class="card mt-4">

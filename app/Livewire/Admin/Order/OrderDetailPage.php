@@ -4,6 +4,7 @@ namespace App\Livewire\Admin\Order;
 
 use App\Models\Admin;
 use App\Models\CustomerOrder;
+use App\Services\Elim\ElimOrderApiService;
 use App\Services\Order\CustomerOrderLifecycleService;
 use App\Services\Order\OrderProfitAnalytics;
 use App\Services\Order\OrderStatusService;
@@ -19,9 +20,14 @@ class OrderDetailPage extends Component
 
     public string $statusCode = '';
 
+    public string $logisticsPackageId = '';
+
+    /** @var array<string, mixed>|null */
+    public ?array $elimLogistics = null;
+
     public function mount(CustomerOrder $order): void
     {
-        $this->order = $order->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod']);
+        $this->order = $order->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod', 'refunds']);
         $this->statusCode = $order->status;
     }
 
@@ -33,7 +39,7 @@ class OrderDetailPage extends Component
 
         try {
             $this->order = $orderStatusService->updateOrderStatus($this->order, $this->statusCode)
-                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod']);
+                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod', 'refunds']);
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
 
@@ -49,7 +55,8 @@ class OrderDetailPage extends Component
         $admin = Auth::guard('admin')->user();
 
         try {
-            $this->order = $lifecycleService->cancelByStaff($admin, $this->order);
+            $this->order = $lifecycleService->cancelByStaff($admin, $this->order)
+                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod', 'refunds']);
             $this->statusCode = $this->order->status;
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
@@ -64,7 +71,7 @@ class OrderDetailPage extends Component
     {
         try {
             $this->order = $lifecycleService->syncFromElimByStaff($this->order, false)
-                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod']);
+                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod', 'refunds']);
             $this->statusCode = $this->order->status;
             flash()->success(__('admin.elim_order_synced'));
         } catch (ValidationException $exception) {
@@ -78,11 +85,28 @@ class OrderDetailPage extends Component
     {
         try {
             $this->order = $lifecycleService->syncFromElimByStaff($this->order, true)
-                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod']);
+                ->load(['user', 'items', 'commissionSlab', 'orderStatus', 'warehouse', 'shippingMethod', 'refunds']);
             $this->statusCode = $this->order->status;
             flash()->success(__('admin.elim_order_refreshed'));
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
+        } catch (\Throwable $exception) {
+            flash()->error($exception->getMessage());
+        }
+    }
+
+    public function fetchElimLogistics(ElimOrderApiService $elimOrders): void
+    {
+        if (! $this->order->elim_order_id || $this->order->is_demo_order) {
+            return;
+        }
+
+        $packageId = trim($this->logisticsPackageId) !== '' ? trim($this->logisticsPackageId) : null;
+
+        try {
+            $response = $elimOrders->logisticDetail($this->order->elim_order_id, $packageId, 'en');
+            $this->elimLogistics = is_array($response['data'] ?? null) ? $response['data'] : $response;
+            flash()->success('Elim logistics fetched.');
         } catch (\Throwable $exception) {
             flash()->error($exception->getMessage());
         }
