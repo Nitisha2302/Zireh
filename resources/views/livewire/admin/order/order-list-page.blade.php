@@ -63,8 +63,8 @@
                         @endphp
                         <tr>
                             <td><span class="fw-semibold">#{{ $order->id }}</span></td>
-                            <td style="min-width: 220px; max-width: 280px;">
-                                <div class="d-flex align-items-center gap-2">
+                            <td style="width: 250px; max-width: 250px;">
+                                <div class="d-flex align-items-center gap-2 overflow-hidden" style="max-width: 240px;">
                                     @if ($thumbUrl)
                                         <img
                                             src="{{ $thumbUrl }}"
@@ -81,8 +81,8 @@
                                             <i class="icon-base ti tabler-photo-off"></i>
                                         </div>
                                     @endif
-                                    <div class="min-w-0">
-                                        <div class="fw-medium text-truncate" title="{{ $primaryTitle }}">{{ $primaryTitle ?? '—' }}</div>
+                                    <div class="overflow-hidden" style="max-width: 185px;">
+                                        <div class="fw-medium text-truncate" style="max-width: 185px;" title="{{ $primaryTitle }}">{{ $primaryTitle ?? '—' }}</div>
                                         @if ($extraItemsCount > 0)
                                             <small class="badge bg-label-secondary">+{{ $extraItemsCount }} more</small>
                                         @elseif ($order->items->first())
