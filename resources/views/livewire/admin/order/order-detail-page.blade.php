@@ -389,69 +389,68 @@
         </div>
     @endif
 
-    {{-- China Domestic Logistics (Elim) --}}
+    {{-- Elim Tracking Timeline --}}
     @if ($order->elim_order_id && ! $order->is_demo_order && in_array($order->platform, ['taobao', '1688'], true))
-        <div class="card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <div>
-                    <h5 class="mb-0">China Domestic Logistics (Elim)</h5>
-                    <small class="text-body-secondary">Live courier tracking from seller to our China warehouse</small>
-                </div>
+        <div class="card mb-4" wire:init="loadElimTracking">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2 py-3 border-bottom">
+                <h5 class="mb-0 fw-semibold">Tracking</h5>
                 <div class="d-flex align-items-center gap-2">
-                    @if ($order->platform === 'taobao')
-                        <input type="text" class="form-control form-control-sm" style="width: 190px;" wire:model="logisticsPackageId" placeholder="Package ID (Taobao)">
+                    @if ($order->platform === 'taobao' && $elimSummary['package_ids'] === [])
+                        <input type="text" class="form-control form-control-sm" style="width: 180px;" wire:model="logisticsPackageId" placeholder="Package ID (Taobao)">
                     @endif
-                    <button type="button" class="btn btn-sm btn-label-primary" wire:click="fetchElimLogistics" wire:loading.attr="disabled" wire:target="fetchElimLogistics">
-                        <span wire:loading.remove wire:target="fetchElimLogistics"><i class="icon-base ti tabler-truck me-1"></i> Fetch Logistics</span>
-                        <span wire:loading wire:target="fetchElimLogistics">Loading...</span>
+                    <button type="button" class="btn btn-sm btn-label-secondary" wire:click="fetchElimLogistics" wire:loading.attr="disabled" wire:target="fetchElimLogistics,loadElimTracking">
+                        <span wire:loading.remove wire:target="fetchElimLogistics,loadElimTracking"><i class="icon-base ti tabler-refresh me-1"></i> Refresh</span>
+                        <span wire:loading wire:target="fetchElimLogistics,loadElimTracking">Loading...</span>
                     </button>
                 </div>
             </div>
-            @if ($elimLogistics !== null)
-                <div class="card-body">
-                    @if ($logisticsPackages !== [])
-                        @foreach ($logisticsPackages as $pkg)
-                            <div class="{{ ! $loop->last ? 'mb-4 pb-3 border-bottom' : '' }}">
-                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                                    @if ($pkg['carrier'])
-                                        <span class="badge bg-label-primary">{{ $pkg['carrier'] }}</span>
-                                    @endif
-                                    @if ($pkg['tracking_number'])
-                                        <code class="fw-semibold">{{ $pkg['tracking_number'] }}</code>
-                                    @endif
-                                    @if ($pkg['status'])
-                                        <span class="badge bg-label-info">{{ $pkg['status'] }}</span>
-                                    @endif
-                                </div>
-                                @if ($pkg['steps'] !== [])
-                                    <ul class="list-unstyled mb-0 ps-2 border-start border-2 border-primary">
-                                        @foreach ($pkg['steps'] as $step)
-                                            <li class="ps-3 pb-2 position-relative">
-                                                <div class="small fw-medium">{{ $step['description'] }}</div>
-                                                <div class="small text-body-secondary">
-                                                    {{ $step['time'] ?? '—' }}
-                                                    @if ($step['location'])
-                                                        · {{ $step['location'] }}
-                                                    @endif
-                                                </div>
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                @else
-                                    <p class="mb-0 small text-body-secondary">No tracking steps available yet.</p>
+            <div class="card-body">
+                @if (! $trackingLoaded)
+                    <div class="d-flex align-items-center gap-2 text-body-secondary small py-2">
+                        <span class="spinner-border spinner-border-sm" role="status"></span>
+                        <span>Loading Elim tracking...</span>
+                    </div>
+                @elseif ($logisticsPackages !== [])
+                    @foreach ($logisticsPackages as $pkg)
+                        <div class="{{ ! $loop->last ? 'mb-4 pb-3 border-bottom' : '' }}">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                                @if ($pkg['carrier'])
+                                    <span class="fw-semibold">{{ $pkg['carrier'] }}</span>
+                                @endif
+                                @if ($pkg['tracking_number'])
+                                    <span class="small text-body-secondary">Tracking no.: <span class="text-body fw-medium">{{ $pkg['tracking_number'] }}</span></span>
+                                @endif
+                                @if ($pkg['latest_step'])
+                                    <span class="badge bg-label-secondary border fw-normal text-wrap text-start">{{ $pkg['latest_step'] }}</span>
                                 @endif
                             </div>
-                        @endforeach
-                    @else
-                        <p class="mb-0 small text-body-secondary">No structured logistics events returned by Elim yet.</p>
-                    @endif
 
-                    <details class="mt-3 pt-2 border-top">
-                        <summary class="small text-body-secondary">View Raw Logistics JSON</summary>
-                        <pre class="mt-2 mb-0 small bg-body-tertiary p-3 rounded" style="max-height: 240px; overflow: auto;">{{ json_encode($elimLogistics, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
-                    </details>
-                </div>
-            @endif
+                            @if ($pkg['steps'] !== [])
+                                <div class="position-relative ps-4">
+                                    @foreach ($pkg['steps'] as $step)
+                                        <div class="position-relative {{ ! $loop->last ? 'pb-3' : '' }}">
+                                            @if (! $loop->last)
+                                                <span class="position-absolute" style="left: -17px; top: 12px; bottom: 0; width: 1.5px; background-color: var(--bs-border-color);"></span>
+                                            @endif
+                                            <span class="position-absolute rounded-circle" style="left: -21px; top: 4px; width: 10px; height: 10px; background-color: {{ $loop->first ? '#2F80ED' : '#8A92A6' }};"></span>
+                                            @if ($step['time'])
+                                                <div class="small text-body-secondary mb-1">{{ $step['time'] }}</div>
+                                            @endif
+                                            <div class="small {{ $loop->first ? 'fw-semibold text-body' : 'text-body' }}">{{ $step['description'] }}</div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="mb-0 small text-body-secondary">No tracking updates yet.</p>
+                            @endif
+                        </div>
+                    @endforeach
+                @else
+                    <p class="mb-0 small text-body-secondary">
+                        {{ $trackingError ?: 'No Elim tracking events available yet.' }}
+                    </p>
+                @endif
+            </div>
         </div>
     @endif
 

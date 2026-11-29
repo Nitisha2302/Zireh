@@ -109,20 +109,66 @@ class OrderDetailPage extends Component
         }
     }
 
-    public function fetchElimLogistics(ElimOrderApiService $elimOrders): void
+    public bool $trackingLoaded = false;
+
+    public ?string $trackingError = null;
+
+    public function loadElimTracking(ElimOrderApiService $elimOrders): void
     {
-        if (! $this->order->elim_order_id || $this->order->is_demo_order) {
+        $this->fetchElimLogistics($elimOrders, silent: true);
+    }
+
+    public function fetchElimLogistics(ElimOrderApiService $elimOrders, bool $silent = false): void
+    {
+        if (! $this->order->elim_order_id || $this->order->is_demo_order || ! in_array($this->order->platform, ['taobao', '1688'], true)) {
+            $this->trackingLoaded = true;
+
             return;
         }
 
+        $this->trackingError = null;
         $packageId = trim($this->logisticsPackageId) !== '' ? trim($this->logisticsPackageId) : null;
 
+        if ($this->order->platform === 'taobao' && $packageId === null) {
+            $summary = $this->elimDetailSummary();
+            $packageId = $summary['package_ids'][0] ?? null;
+        }
+
         try {
+            if ($this->order->platform === 'taobao' && $packageId === null) {
+                $this->elimLogistics = [];
+                $this->trackingLoaded = true;
+
+                return;
+            }
+
             $response = $elimOrders->logisticDetail($this->order->elim_order_id, $packageId, 'en');
             $this->elimLogistics = is_array($response['data'] ?? null) ? $response['data'] : $response;
-            flash()->success('Elim logistics fetched.');
+            $this->trackingLoaded = true;
+
+            if (! $silent) {
+                flash()->success('Elim tracking updated.');
+            }
         } catch (\Throwable $exception) {
-            flash()->error($exception->getMessage());
+            // Fall back to embedded 1688 logistics inside elim_detail_snapshot if available.
+            $detailSnapshot = is_array($this->order->elim_detail_snapshot) ? $this->order->elim_detail_snapshot : [];
+            $detailData = is_array($detailSnapshot['data'] ?? null) ? $detailSnapshot['data'] : $detailSnapshot;
+            $fallback = $detailData['logistics']['logistics_info']
+                ?? $detailData['logistics_info']
+                ?? $detailData['logistics']
+                ?? null;
+
+            if (is_array($fallback) && $fallback !== []) {
+                $this->elimLogistics = $fallback;
+            } else {
+                $this->trackingError = $exception->getMessage();
+            }
+
+            $this->trackingLoaded = true;
+
+            if (! $silent && $this->trackingError !== null) {
+                flash()->error($this->trackingError);
+            }
         }
     }
 
@@ -197,9 +243,9 @@ class OrderDetailPage extends Component
     }
 
     /**
-     * Normalize Elim logistics payload into clean packages & chronological steps for Blade.
+     * Normalize Elim logistics payload into clean packages & chronological steps (newest first).
      *
-     * @return list<array{carrier: ?string, tracking_number: ?string, status: ?string, steps: list<array{time: ?string, description: string, location: ?string}>}>
+     * @return list<array{carrier: ?string, tracking_number: ?string, status: ?string, latest_step: ?string, steps: list<array{time: ?string, description: string, location: ?string}>}>
      */
     protected function normalizedLogisticsPackages(): array
     {
@@ -212,6 +258,8 @@ class OrderDetailPage extends Component
 
         if (array_is_list($raw)) {
             $candidates = $raw;
+        } elseif (is_array($raw['logistics_info'] ?? null)) {
+            $candidates = $raw['logistics_info'];
         } elseif (is_array($raw['packages'] ?? null)) {
             $candidates = $raw['packages'];
         } elseif (is_array($raw['list'] ?? null)) {
@@ -226,15 +274,22 @@ class OrderDetailPage extends Component
                 continue;
             }
 
-            $rawSteps = $pkg['traces'] ?? $pkg['steps'] ?? $pkg['logistics_steps'] ?? $pkg['events'] ?? $pkg['detail'] ?? [];
+            $rawSteps = $pkg['logistics_trace']
+                ?? $pkg['traces']
+                ?? $pkg['steps']
+                ?? $pkg['logistics_steps']
+                ?? $pkg['events']
+                ?? $pkg['detail']
+                ?? [];
+
             $steps = [];
             if (is_array($rawSteps)) {
                 foreach ($rawSteps as $step) {
                     if (! is_array($step)) {
                         continue;
                     }
-                    $desc = trim((string) ($step['desc'] ?? $step['description'] ?? $step['context'] ?? $step['remark'] ?? $step['message'] ?? ''));
-                    $time = trim((string) ($step['time'] ?? $step['accept_time'] ?? $step['acceptTime'] ?? $step['created_at'] ?? ''));
+                    $desc = trim((string) ($step['desc_en'] ?? $step['desc'] ?? $step['description'] ?? $step['context'] ?? $step['remark'] ?? $step['message'] ?? $step['status_desc'] ?? ''));
+                    $time = trim((string) ($step['time'] ?? $step['accept_time'] ?? $step['acceptTime'] ?? $step['created_at'] ?? $step['date'] ?? ''));
                     $location = trim((string) ($step['location'] ?? $step['city'] ?? ''));
                     if ($desc !== '' || $time !== '') {
                         $steps[] = [
@@ -246,8 +301,19 @@ class OrderDetailPage extends Component
                 }
             }
 
+            // Sort newest first when timestamps are present.
+            usort($steps, static function (array $a, array $b): int {
+                $ta = $a['time'] ? strtotime($a['time']) : false;
+                $tb = $b['time'] ? strtotime($b['time']) : false;
+                if ($ta === false || $tb === false) {
+                    return 0;
+                }
+
+                return $tb <=> $ta;
+            });
+
             $carrier = $pkg['carrier'] ?? $pkg['logistics_company'] ?? $pkg['company_name'] ?? $pkg['express_company'] ?? $pkg['cp_name'] ?? null;
-            $tracking = $pkg['tracking_number'] ?? $pkg['mail_no'] ?? $pkg['waybill_no'] ?? $pkg['logistics_bill_no'] ?? null;
+            $tracking = $pkg['tracking_number'] ?? $pkg['mail_no'] ?? $pkg['waybill_no'] ?? $pkg['logistics_bill_no'] ?? $pkg['tracking_no'] ?? null;
             $status = $pkg['status'] ?? $pkg['logistics_status'] ?? null;
 
             if ($carrier || $tracking || $steps !== []) {
@@ -255,6 +321,7 @@ class OrderDetailPage extends Component
                     'carrier' => is_scalar($carrier) ? (string) $carrier : null,
                     'tracking_number' => is_scalar($tracking) ? (string) $tracking : null,
                     'status' => is_scalar($status) ? (string) $status : null,
+                    'latest_step' => $steps[0]['description'] ?? (is_scalar($status) ? (string) $status : null),
                     'steps' => $steps,
                 ];
             }

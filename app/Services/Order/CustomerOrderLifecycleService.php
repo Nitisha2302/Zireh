@@ -587,11 +587,15 @@ class CustomerOrderLifecycleService
             }
 
             $data = is_array($detail) ? ($detail['data'] ?? $detail) : [];
+            $fallbackLogistics = $data['logistics']['logistics_info']
+                ?? $data['logistics_info']
+                ?? $data['logistics']
+                ?? [];
 
             return [
                 'platform' => UserCartItem::PLATFORM_1688,
                 'source' => 'order_detail',
-                'logistics' => $data['logistics'] ?? $data['logistics_info'] ?? [],
+                'logistics' => $fallbackLogistics,
             ];
         }
 
@@ -604,7 +608,11 @@ class CustomerOrderLifecycleService
             ];
         }
 
-        // Taobao: package_id is required by the spec.
+        // Taobao: auto-resolve package_id from stored Elim snapshot if caller omitted it.
+        if ($packageId === null) {
+            $packageId = $this->extractTaobaoPackageId($order);
+        }
+
         if ($packageId === null) {
             throw ValidationException::withMessages([
                 'package_id' => [__('api.order_logistics_package_required')],
@@ -878,6 +886,31 @@ class CustomerOrderLifecycleService
         }
 
         return true;
+    }
+
+    protected function extractTaobaoPackageId(CustomerOrder $order): ?string
+    {
+        $snapshot = is_array($order->elim_detail_snapshot) ? $order->elim_detail_snapshot : [];
+        $data = is_array($snapshot['data'] ?? null) ? $snapshot['data'] : $snapshot;
+
+        foreach ([$data['package_ids'] ?? null, $data['packages'] ?? null, $data['logistics'] ?? null, $data['line_items'] ?? null] as $source) {
+            if (! is_array($source)) {
+                continue;
+            }
+            foreach ($source as $entry) {
+                if (is_scalar($entry) && trim((string) $entry) !== '') {
+                    return trim((string) $entry);
+                }
+                if (is_array($entry)) {
+                    $pid = $entry['package_id'] ?? $entry['packageId'] ?? null;
+                    if (is_scalar($pid) && trim((string) $pid) !== '') {
+                        return trim((string) $pid);
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     protected function ensureOwnership(User $user, CustomerOrder $order): void
