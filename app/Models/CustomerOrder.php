@@ -457,6 +457,20 @@ class CustomerOrder extends Model
         return $this->hasMany(CustomerOrderItem::class);
     }
 
+    public function primaryItemImageUrl(): ?string
+    {
+        $firstItem = $this->relationLoaded('items') ? $this->items->first() : $this->items()->first();
+
+        return $firstItem?->resolvedImageUrl($this);
+    }
+
+    public function primaryItemTitle(): ?string
+    {
+        $firstItem = $this->relationLoaded('items') ? $this->items->first() : $this->items()->first();
+
+        return $firstItem?->resolvedTitle();
+    }
+
     public function refunds(): HasMany
     {
         return $this->hasMany(CustomerOrderRefund::class, 'customer_order_id');

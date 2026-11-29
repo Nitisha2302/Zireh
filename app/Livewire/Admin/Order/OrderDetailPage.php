@@ -218,16 +218,61 @@ class OrderDetailPage extends Component
         $packageIds = array_values(array_unique($packageIds));
 
         $lastWebhook = is_array($detailSnapshot['_last_webhook'] ?? null) ? $detailSnapshot['_last_webhook'] : null;
+        $sellerData = is_array($merged['seller'] ?? null)
+            ? $merged['seller']
+            : (is_array($merged['shop'] ?? null) ? $merged['shop'] : []);
+        $receiverData = is_array($merged['receiver_address'] ?? null)
+            ? $merged['receiver_address']
+            : (is_array($this->order->receiver_address) ? $this->order->receiver_address : []);
+        $shippingAddressData = is_array($merged['shipping_address'] ?? null)
+            ? $merged['shipping_address']
+            : $receiverData;
 
         return [
             'has_snapshot' => $detailData !== [] || $createData !== [],
             'elim_order_id' => $this->order->elim_order_id,
             'platform_order_id' => $merged['platform_order_id'] ?? $merged['external_order_id'] ?? $merged['source_order_id'] ?? null,
             'client_order_id' => $merged['client_order_id'] ?? null,
+            'alipay_trade_no' => $merged['alipay_trade_no'] ?? $merged['trade_no'] ?? $merged['payment_trade_no'] ?? null,
+            'payment_window' => $merged['payment_window'] ?? $merged['pay_timeout'] ?? null,
             'elim_status' => $this->order->resolvedElimStatus(),
             'payment_status' => $merged['payment_status'] ?? $this->order->payment_status,
             'platform_payment_status' => $merged['platform_payment_status'] ?? null,
-            'seller_name' => $merged['seller_name'] ?? $merged['shop_name'] ?? data_get($merged, 'shop.name') ?? null,
+            'seller_name' => $merged['seller_name'] ?? $merged['shop_name'] ?? ($sellerData['name'] ?? $sellerData['company_name'] ?? null),
+            'seller' => [
+                'name' => $sellerData['name'] ?? $merged['seller_name'] ?? $merged['seller_contact_name'] ?? null,
+                'company' => $sellerData['company'] ?? $sellerData['company_name'] ?? $merged['seller_company'] ?? $merged['shop_name'] ?? null,
+                'mobile' => $sellerData['mobile'] ?? $merged['seller_mobile'] ?? null,
+                'phone' => $sellerData['phone'] ?? $merged['seller_phone'] ?? null,
+                'chat' => $sellerData['chat'] ?? $sellerData['im_in_platform'] ?? $merged['seller_im'] ?? null,
+                'seller_id' => $sellerData['seller_id'] ?? $sellerData['id'] ?? $merged['seller_id'] ?? null,
+            ],
+            'receiver' => [
+                'name' => $receiverData['name'] ?? $receiverData['full_name'] ?? null,
+                'mobile' => $receiverData['mobile'] ?? $receiverData['phone'] ?? null,
+                'address' => collect([
+                    $receiverData['province'] ?? null,
+                    $receiverData['city'] ?? null,
+                    $receiverData['area'] ?? $receiverData['district'] ?? null,
+                    $receiverData['town'] ?? null,
+                    $receiverData['address'] ?? null,
+                ])->filter(fn ($v) => is_string($v) && trim($v) !== '')->implode(' '),
+            ],
+            'shipping_address' => [
+                'contact' => trim(implode('  ', array_filter([
+                    $shippingAddressData['name'] ?? $shippingAddressData['full_name'] ?? null,
+                    $shippingAddressData['mobile'] ?? $shippingAddressData['phone'] ?? null,
+                ]))),
+                'address' => collect([
+                    $shippingAddressData['province'] ?? null,
+                    $shippingAddressData['city'] ?? null,
+                    $shippingAddressData['area'] ?? $shippingAddressData['district'] ?? null,
+                    $shippingAddressData['town'] ?? null,
+                    $shippingAddressData['address'] ?? null,
+                ])->filter(fn ($v) => is_string($v) && trim($v) !== '')->implode(' '),
+                'postal_code' => $shippingAddressData['postal_code'] ?? $shippingAddressData['zip_code'] ?? $shippingAddressData['post_code'] ?? null,
+                'area_code' => $shippingAddressData['area_code'] ?? $shippingAddressData['district_code'] ?? null,
+            ],
             'tracking_numbers' => $trackingNumbers,
             'package_ids' => $packageIds,
             'elim_total_cny' => isset($merged['total_amount_cny'])
@@ -236,6 +281,7 @@ class OrderDetailPage extends Component
             'created_at' => $merged['created_at'] ?? null,
             'updated_at' => $merged['updated_at'] ?? null,
             'paid_at' => $merged['paid_at'] ?? $this->order->paid_at?->toIso8601String(),
+            'delivered_at' => $merged['delivered_at'] ?? $merged['completed_at'] ?? null,
             'last_webhook_event' => $lastWebhook['event'] ?? null,
             'last_webhook_at' => $lastWebhook['created_at'] ?? null,
             'raw_snapshot' => $detailSnapshot !== [] ? $detailSnapshot : $createSnapshot,

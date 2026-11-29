@@ -42,7 +42,8 @@
             <table class="table table-hover align-middle">
                 <thead>
                     <tr>
-                        <th width="80">ID</th>
+                        <th width="70">ID</th>
+                        <th>{{ __('admin.product') }}</th>
                         <th>{{ __('admin.elim_order') }}</th>
                         <th>{{ __('admin.customer') }}</th>
                         <th>{{ __('admin.platforms') }}</th>
@@ -50,14 +51,47 @@
                         <th>{{ __('admin.payment') }}</th>
                         <th>{{ __('admin.final_amount') }} (TJS)</th>
                         <th>{{ __('admin.created_date') }}</th>
-                        <th width="80"></th>
+                        <th width="70"></th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($orders as $order)
+                        @php
+                            $thumbUrl = $order->primaryItemImageUrl();
+                            $primaryTitle = $order->primaryItemTitle();
+                            $extraItemsCount = max(0, $order->items->count() - 1);
+                        @endphp
                         <tr>
                             <td><span class="fw-semibold">#{{ $order->id }}</span></td>
-                            <td>{{ $order->elim_order_id ?? '—' }}</td>
+                            <td style="min-width: 220px; max-width: 280px;">
+                                <div class="d-flex align-items-center gap-2">
+                                    @if ($thumbUrl)
+                                        <img
+                                            src="{{ $thumbUrl }}"
+                                            alt=""
+                                            referrerpolicy="no-referrer"
+                                            loading="lazy"
+                                            class="rounded border flex-shrink-0"
+                                            width="44"
+                                            height="44"
+                                            style="object-fit: cover;"
+                                        >
+                                    @else
+                                        <div class="rounded border bg-body-tertiary d-flex align-items-center justify-content-center flex-shrink-0 text-body-secondary" style="width: 44px; height: 44px;">
+                                            <i class="icon-base ti tabler-photo-off"></i>
+                                        </div>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <div class="fw-medium text-truncate" title="{{ $primaryTitle }}">{{ $primaryTitle ?? '—' }}</div>
+                                        @if ($extraItemsCount > 0)
+                                            <small class="badge bg-label-secondary">+{{ $extraItemsCount }} more</small>
+                                        @elseif ($order->items->first())
+                                            <small class="text-body-secondary">Qty: {{ $order->items->first()->quantity }}</small>
+                                        @endif
+                                    </div>
+                                </div>
+                            </td>
+                            <td><code>{{ $order->elim_order_id ?? '—' }}</code></td>
                             <td>
                                 <div class="fw-medium">{{ $order->user?->name ?? '—' }}</div>
                                 <small class="text-body-secondary">{{ $order->user?->phone }}</small>
@@ -80,7 +114,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center py-5 text-body-secondary">{{ __('admin.no_orders_found') }}</td>
+                            <td colspan="10" class="text-center py-5 text-body-secondary">{{ __('admin.no_orders_found') }}</td>
                         </tr>
                     @endforelse
                 </tbody>

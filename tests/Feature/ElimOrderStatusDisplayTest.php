@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Admin\Order\OrderDetailPage;
+use App\Livewire\Admin\Order\OrderListPage;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\OrderStatus;
@@ -133,15 +134,21 @@ it('calculates exact Elim cost vs customer wallet deduction and profit and rende
         ],
     ]);
 
-    CustomerOrderItem::query()->create([
+    $item = CustomerOrderItem::query()->create([
         'customer_order_id' => $order->id,
         'product_id' => '954712274438',
         'quantity' => 1,
         'unit_price' => 10.0,
         'line_subtotal' => 10.0,
         'final_amount_tjs' => 20.0,
-        'product_snapshot' => ['title' => 'Sample Product'],
+        'product_snapshot' => [
+            'title' => 'Sample Product',
+            'images' => ['//cbu01.alicdn.com/img/sample.jpg'],
+        ],
     ]);
+
+    expect($item->resolvedImageUrl($order))->toBe('https://cbu01.alicdn.com/img/sample.jpg')
+        ->and($order->primaryItemImageUrl())->toBe('https://cbu01.alicdn.com/img/sample.jpg');
 
     $profit = app(OrderProfitAnalytics::class)->forOrder($order);
 
@@ -155,8 +162,15 @@ it('calculates exact Elim cost vs customer wallet deduction and profit and rende
     Livewire::test(OrderDetailPage::class, ['order' => $order])
         ->assertOk()
         ->assertSee('Deducted from User')
-        ->assertSee('Deducted by Elim (Cost)')
+        ->assertSee('Payment to Elim (Our Cost)')
         ->assertSee('Net Profit')
+        ->assertSee('Marketplace order total')
         ->assertSee('1688-EXT-999')
-        ->assertSee('SF987654321');
+        ->assertSee('https://cbu01.alicdn.com/img/sample.jpg')
+        ->assertSee('no-referrer');
+
+    Livewire::test(OrderListPage::class)
+        ->assertOk()
+        ->assertSee('Sample Product')
+        ->assertSee('https://cbu01.alicdn.com/img/sample.jpg');
 });
