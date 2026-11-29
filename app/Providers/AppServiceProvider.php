@@ -9,6 +9,7 @@ use App\Services\DcNext\DcNextWalletCreditor;
 use App\Services\FileManager;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -34,6 +35,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::useBootstrapFive();
+
         Gate::define('viewApiDocs', fn (?Authenticatable $user = null): bool => true);
 
         Scramble::configure()

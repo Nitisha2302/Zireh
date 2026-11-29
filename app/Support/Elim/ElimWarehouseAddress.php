@@ -3,6 +3,8 @@
 namespace App\Support\Elim;
 
 use App\Helpers\SettingHelper;
+use App\Models\ChinaWarehouse;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class ElimWarehouseAddress
@@ -34,6 +36,14 @@ class ElimWarehouseAddress
 
     public static function get(): array
     {
+        if (Schema::hasTable('china_warehouses')) {
+            $defaultWarehouse = ChinaWarehouse::defaultActive();
+
+            if ($defaultWarehouse !== null) {
+                return $defaultWarehouse->toElimReceiverAddress();
+            }
+        }
+
         $raw = SettingHelper::get(self::SETTING_KEY);
 
         if (is_string($raw)) {

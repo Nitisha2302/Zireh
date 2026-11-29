@@ -114,6 +114,12 @@ new class extends Component {
                     <div>{{ __('admin.warehouse') }}</div>
                 </a>
             </li>
+            <li class="menu-item {{ request()->routeIs('admin.settings.elim-warehouse') ? 'active' : '' }}">
+                <a href="{{ route('admin.settings.elim-warehouse') }}" class="menu-link">
+                    <i class="menu-icon icon-base ti tabler-map-pin"></i>
+                    <div>China Warehouses</div>
+                </a>
+            </li>
 
             <li class="menu-item {{ request()->routeIs('admin.shipping-methods.*') || request()->routeIs('admin.shipping-rates.*') ? 'open active' : '' }}">
                 <a href="javascript:void(0);" class="menu-link menu-toggle">

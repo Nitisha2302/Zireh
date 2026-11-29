@@ -282,3 +282,36 @@ it('locks shipment status updates once received in tajikistan and enables indepe
         ->and($order2->fresh()->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN)
         ->and($shipment->fresh()->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN);
 });
+
+it('supports checkbox multiselect, select all, search, and clear on shipment create page', function () {
+    $chinaAdmin = createShipmentTestAdmin(Admin::ROLE_CHINA_WAREHOUSE);
+    $warehouse = createShipmentTestWarehouse('WH-CHK-01');
+    $customer = User::factory()->create(['name' => 'Checkbox User']);
+
+    $order1 = createShipmentTestOrder($customer, $warehouse, ['elim_order_id' => 'ORD-ALPHA-100']);
+    $order2 = createShipmentTestOrder($customer, $warehouse, ['elim_order_id' => 'ORD-BETA-200']);
+
+    $this->actingAs($chinaAdmin, 'admin');
+
+    $component = Livewire::test(ShipmentCreatePage::class)
+        ->call('toggleOrder', $order1->id)
+        ->assertSet('selectedOrderIds', [$order1->id])
+        ->set('orderSearch', 'BETA')
+        ->assertSee('ORD-BETA-200')
+        // Selected chip for order1 stays visible while searching for BETA.
+        ->assertSee('ORD-ALPHA-100')
+        ->call('toggleSelectAllVisible')
+        ->assertSet('selectedOrderIds', [$order1->id, $order2->id])
+        ->call('clearSelection')
+        ->assertSet('selectedOrderIds', [])
+        ->set('orderSearch', '')
+        ->call('toggleSelectAllVisible')
+        ->set('shipmentCode', 'SHP-CHECKBOX-01')
+        ->set('statusCode', OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $shipment = Shipment::query()->where('shipment_code', 'SHP-CHECKBOX-01')->first();
+    expect($shipment)->not->toBeNull()
+        ->and($shipment->orders()->count())->toBe(2);
+});

@@ -20,26 +20,54 @@ class ShipmentCreatePage extends Component
 
     public string $notes = '';
 
+    public string $orderSearch = '';
+
     /** @var list<int|string> */
     public array $selectedOrderIds = [];
 
-    public string $orderToAdd = '';
-
-    public function addOrderFromDropdown(): void
+    public function toggleOrder(int $orderId): void
     {
-        if ($this->orderToAdd === '') {
+        if ($orderId <= 0) {
             return;
         }
 
-        $orderId = (int) $this->orderToAdd;
         $currentIds = array_map('intval', $this->selectedOrderIds);
 
-        if ($orderId > 0 && ! in_array($orderId, $currentIds, true)) {
-            $currentIds[] = $orderId;
-            $this->selectedOrderIds = array_values(array_unique($currentIds));
+        if (in_array($orderId, $currentIds, true)) {
+            $this->selectedOrderIds = array_values(array_filter(
+                $currentIds,
+                fn (int $id): bool => $id !== $orderId
+            ));
+
+            return;
         }
 
-        $this->orderToAdd = '';
+        $currentIds[] = $orderId;
+        $this->selectedOrderIds = array_values(array_unique($currentIds));
+    }
+
+    public function toggleSelectAllVisible(ShipmentService $shipmentService): void
+    {
+        $visibleIds = $shipmentService
+            ->listUnassignedOrders($this->orderSearch !== '' ? $this->orderSearch : null)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        if ($visibleIds === []) {
+            return;
+        }
+
+        $currentIds = array_map('intval', $this->selectedOrderIds);
+        $allVisibleSelected = count(array_diff($visibleIds, $currentIds)) === 0;
+
+        if ($allVisibleSelected) {
+            $this->selectedOrderIds = array_values(array_diff($currentIds, $visibleIds));
+
+            return;
+        }
+
+        $this->selectedOrderIds = array_values(array_unique(array_merge($currentIds, $visibleIds)));
     }
 
     public function removeSelectedOrder(int $orderId): void
@@ -48,6 +76,11 @@ class ShipmentCreatePage extends Component
             array_map('intval', $this->selectedOrderIds),
             fn (int $id): bool => $id !== $orderId
         ));
+    }
+
+    public function clearSelection(): void
+    {
+        $this->selectedOrderIds = [];
     }
 
     public function save(ShipmentService $shipmentService)
@@ -64,7 +97,7 @@ class ShipmentCreatePage extends Component
                 'shipment_code' => $this->shipmentCode,
                 'status' => $this->statusCode,
                 'notes' => $this->notes,
-                'order_ids' => $this->selectedOrderIds,
+                'order_ids' => array_map('intval', $this->selectedOrderIds),
             ]);
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
@@ -79,12 +112,21 @@ class ShipmentCreatePage extends Component
 
     public function render(ShipmentService $shipmentService, OrderStatusService $orderStatusService)
     {
-        $unassignedOrders = $shipmentService->listUnassignedOrders();
+        $allUnassignedOrders = $shipmentService->listUnassignedOrders();
+        $visibleOrders = $this->orderSearch !== ''
+            ? $shipmentService->listUnassignedOrders($this->orderSearch)
+            : $allUnassignedOrders;
+
         $selectedIds = array_map('intval', $this->selectedOrderIds);
+        $visibleIds = $visibleOrders->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $allVisibleSelected = $visibleIds !== [] && count(array_diff($visibleIds, $selectedIds)) === 0;
 
         return view('livewire.warehouse.china.shipment-create-page', [
-            'unassignedOrders' => $unassignedOrders,
-            'selectedOrders' => $unassignedOrders->whereIn('id', $selectedIds)->values(),
+            'unassignedOrders' => $visibleOrders,
+            'totalUnassignedCount' => $allUnassignedOrders->count(),
+            'selectedOrders' => $allUnassignedOrders->whereIn('id', $selectedIds)->values(),
+            'selectedIds' => $selectedIds,
+            'allVisibleSelected' => $allVisibleSelected,
             'statusOptions' => $orderStatusService->listActiveForWarehouseUpdate(),
         ])->title(__('admin.create_shipment'));
     }

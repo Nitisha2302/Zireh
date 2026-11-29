@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PublicController;
+use App\Http\Controllers\Warehouse\ChinaShipmentExportController;
 use App\Livewire\Admin\Customer\CustomerEditPage;
 use App\Livewire\Admin\Customer\CustomerListPage;
 use App\Livewire\Admin\DashboardPage;
@@ -101,6 +102,7 @@ Route::prefix('china')->name('china.')->middleware(['is_auth:admin', 'admin.role
     Route::get('shipments', ChinaShipmentListPage::class)->name('shipments.index');
     Route::get('shipments/create', ChinaShipmentCreatePage::class)->name('shipments.create');
     Route::get('shipments/{shipment}', ChinaShipmentDetailPage::class)->name('shipments.show');
+    Route::get('shipments/{shipment}/export', ChinaShipmentExportController::class)->name('shipments.export');
     Route::get('scanner', ChinaParcelScannerPage::class)->name('scanner');
     Route::get('exceptions', ChinaExceptionListPage::class)->name('exceptions.index');
 });

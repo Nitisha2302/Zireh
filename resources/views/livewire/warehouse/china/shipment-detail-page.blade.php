@@ -6,9 +6,14 @@
                 {{ __('admin.created_date') }}: {{ $shipment->created_at?->translatedFormat('d M Y H:i') }}
             </p>
         </div>
-        <a href="{{ route('china.shipments.index') }}" class="btn btn-label-secondary">
-            <i class="icon-base ti tabler-arrow-left me-1"></i> {{ __('admin.back_to_shipments') }}
-        </a>
+        <div class="d-flex align-items-center gap-2">
+            <a href="{{ route('china.shipments.export', $shipment) }}" class="btn btn-primary">
+                <i class="icon-base ti tabler-download me-1"></i> {{ __('admin.export_csv') }}
+            </a>
+            <a href="{{ route('china.shipments.index') }}" class="btn btn-label-secondary">
+                <i class="icon-base ti tabler-arrow-left me-1"></i> {{ __('admin.back_to_shipments') }}
+            </a>
+        </div>
     </div>
 
     <div class="row g-4">

@@ -43,7 +43,7 @@
                         <th>{{ __('admin.orders_count') }}</th>
                         <th>{{ __('admin.tajikistan_receipt_status') }}</th>
                         <th>{{ __('admin.created_date') }}</th>
-                        <th></th>
+                        <th class="text-end">{{ __('admin.actions') }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -75,9 +75,22 @@
                             </td>
                             <td>{{ $shipment->created_at?->translatedFormat('d M Y H:i') }}</td>
                             <td class="text-end">
-                                <a href="{{ route('china.shipments.show', $shipment) }}" class="btn btn-sm btn-icon btn-text-secondary">
-                                    <i class="icon-base ti tabler-eye"></i>
-                                </a>
+                                <div class="d-inline-flex align-items-center gap-1">
+                                    <a
+                                        href="{{ route('china.shipments.export', $shipment) }}"
+                                        class="btn btn-sm btn-icon btn-text-primary"
+                                        title="{{ __('admin.export_csv') }}"
+                                    >
+                                        <i class="icon-base ti tabler-download"></i>
+                                    </a>
+                                    <a
+                                        href="{{ route('china.shipments.show', $shipment) }}"
+                                        class="btn btn-sm btn-icon btn-text-secondary"
+                                        title="{{ __('admin.view') }}"
+                                    >
+                                        <i class="icon-base ti tabler-eye"></i>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     @empty

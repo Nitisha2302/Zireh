@@ -1099,4 +1099,7 @@ return [
     'workflow_id' => 'Workflow ID',
     'working_hours' => 'Часы работы',
     'yes' => 'Да',
+    'select_all' => 'Выбрать все',
+    'deselect_all' => 'Снять выбор',
+    'clear' => 'Очистить',
 ];

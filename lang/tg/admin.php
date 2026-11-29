@@ -1102,4 +1102,7 @@ return [
     'workflow_id' => 'Workflow ID',
     'working_hours' => 'Соатҳои корӣ',
     'yes' => 'Ҳа',
+    'select_all' => 'Интихоби ҳама',
+    'deselect_all' => 'Бекор кардани ҳама',
+    'clear' => 'Тоза кардан',
 ];
