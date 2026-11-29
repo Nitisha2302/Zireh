@@ -1,11 +1,15 @@
 <?php
 
+use App\Livewire\Admin\Order\OrderDetailPage;
 use App\Models\CustomerOrder;
+use App\Models\CustomerOrderItem;
 use App\Models\OrderStatus;
 use App\Models\User;
 use App\Services\Elim\ElimWebhookService;
+use App\Services\Order\OrderProfitAnalytics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -100,4 +104,59 @@ it('displays actual Elim status from webhook before China warehouse and hands ov
         ->assertJsonPath('data.status', OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN)
         ->assertJsonPath('data.status_source', 'cargo')
         ->assertJsonPath('data.status_label', 'In Transit');
+});
+
+it('calculates exact Elim cost vs customer wallet deduction and profit and renders Admin OrderDetailPage', function () {
+    $user = User::factory()->create();
+    $order = CustomerOrder::query()->create([
+        'user_id' => $user->id,
+        'platform' => '1688',
+        'elim_order_id' => 'ORD-PROFIT-1',
+        'elim_status' => 'shipped',
+        'status' => OrderStatus::CODE_PAID,
+        'payment_status' => CustomerOrder::PAYMENT_STATUS_PAID,
+        'payment_method' => CustomerOrder::PAYMENT_METHOD_WALLET,
+        'goods_subtotal_cny' => 10.0,
+        'shipping_fee_cny' => 3.0,
+        'elim_service_fee_cny' => 2.0,
+        'exchange_rate' => 1.5,
+        'final_amount_tjs' => 27.5, // Items 20.0 TJS + Shipping 4.5 TJS + Service 3.0 TJS
+        'customer_total_tjs' => 27.5,
+        'elim_detail_snapshot' => [
+            'data' => [
+                'id' => 'ORD-PROFIT-1',
+                'platform_order_id' => '1688-EXT-999',
+                'status' => 'shipped',
+                'payment_status' => 'paid',
+                'tracking_numbers' => ['SF987654321'],
+            ],
+        ],
+    ]);
+
+    CustomerOrderItem::query()->create([
+        'customer_order_id' => $order->id,
+        'product_id' => '954712274438',
+        'quantity' => 1,
+        'unit_price' => 10.0,
+        'line_subtotal' => 10.0,
+        'final_amount_tjs' => 20.0,
+        'product_snapshot' => ['title' => 'Sample Product'],
+    ]);
+
+    $profit = app(OrderProfitAnalytics::class)->forOrder($order);
+
+    expect($profit['elim_total_cny'])->toBe(15.0)
+        ->and($profit['elim_total_tjs'])->toBe(22.5)
+        ->and($profit['revenue_tjs'])->toBe(27.5)
+        ->and($profit['profit_tjs'])->toBe(5.0)
+        ->and($profit['user_shipping_tjs'])->toBe(4.5)
+        ->and($profit['user_service_fee_tjs'])->toBe(3.0);
+
+    Livewire::test(OrderDetailPage::class, ['order' => $order])
+        ->assertOk()
+        ->assertSee('Deducted from User')
+        ->assertSee('Deducted by Elim (Cost)')
+        ->assertSee('Net Profit')
+        ->assertSee('1688-EXT-999')
+        ->assertSee('SF987654321');
 });

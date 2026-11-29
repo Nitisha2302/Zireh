@@ -57,20 +57,42 @@ class OrderProfitAnalytics
             $itemProfitTotal += $row['profit_tjs'];
         }
 
-        $feeCny = (float) $order->shipping_fee_cny + (float) ($order->elim_service_fee_cny ?? 0);
-        $feeCostTjs = round($feeCny * $rate, 2);
+        $goodsCny = $this->goodsAmountCny($order);
+        if ($goodsCostTjs <= 0 && $goodsCny > 0) {
+            $goodsCostTjs = round($goodsCny * $rate, 2);
+        }
+
+        $shippingFeeCny = round((float) ($order->shipping_fee_cny ?? 0), 2);
+        $serviceFeeCny = round((float) ($order->elim_service_fee_cny ?? 0), 2);
+        $shippingFeeTjs = round($shippingFeeCny * $rate, 2);
+        $serviceFeeTjs = round($serviceFeeCny * $rate, 2);
+        $feeCny = round($shippingFeeCny + $serviceFeeCny, 2);
+        $feeCostTjs = round($shippingFeeTjs + $serviceFeeTjs, 2);
+
+        $elimTotalCny = round($goodsCny + $feeCny, 2);
+        $elimTotalTjs = round($goodsCostTjs + $feeCostTjs, 2);
         $revenueTjs = $order->paymentAmountTjs();
-        $profitTjs = round($itemProfitTotal - $feeCostTjs, 2);
+        $profitTjs = round($revenueTjs - $elimTotalTjs, 2);
         $slab = $this->resolveSlab($order);
 
         return [
             'rate' => $rate,
             'revenue_tjs' => $revenueTjs,
+            'user_items_tjs' => $order->itemsSubtotalTjs(),
+            'user_shipping_tjs' => $order->shippingFeeTjs(),
+            'user_service_fee_tjs' => $order->elimServiceFeeTjs(),
+            'goods_cny' => $goodsCny,
             'goods_cost_tjs' => round($goodsCostTjs, 2),
+            'shipping_fee_cny' => $shippingFeeCny,
+            'shipping_fee_tjs' => $shippingFeeTjs,
+            'service_fee_cny' => $serviceFeeCny,
+            'service_fee_tjs' => $serviceFeeTjs,
+            'fee_cny' => $feeCny,
             'fee_cost_tjs' => $feeCostTjs,
+            'elim_total_cny' => $elimTotalCny,
+            'elim_total_tjs' => $elimTotalTjs,
             'profit_tjs' => $profitTjs,
             'margin_percent' => $this->marginPercent($profitTjs, $revenueTjs),
-            'goods_cny' => $this->goodsAmountCny($order),
             ...$slab,
             'items' => $items,
         ];
