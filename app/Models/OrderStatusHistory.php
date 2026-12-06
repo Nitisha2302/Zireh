@@ -11,12 +11,15 @@ class OrderStatusHistory extends Model
 
     public const SOURCE_BARCODE_SCAN = 'barcode_scan';
 
+    public const SOURCE_EXCEL_UPLOAD = 'excel_upload';
+
     public const SOURCE_MANUAL = 'manual';
 
     /** @var list<string> */
     public const SOURCES = [
         self::SOURCE_ELIM_API,
         self::SOURCE_BARCODE_SCAN,
+        self::SOURCE_EXCEL_UPLOAD,
         self::SOURCE_MANUAL,
     ];
 
@@ -62,6 +65,7 @@ class OrderStatusHistory extends Model
         return match ($this->source) {
             self::SOURCE_ELIM_API => 'bg-label-info',
             self::SOURCE_BARCODE_SCAN => 'bg-label-success',
+            self::SOURCE_EXCEL_UPLOAD => 'bg-label-warning',
             default => 'bg-label-primary',
         };
     }
@@ -71,6 +75,7 @@ class OrderStatusHistory extends Model
         return match ($this->source) {
             self::SOURCE_ELIM_API => __('admin.audit_source_elim_api'),
             self::SOURCE_BARCODE_SCAN => __('admin.audit_source_barcode_scan'),
+            self::SOURCE_EXCEL_UPLOAD => __('admin.audit_source_excel_upload'),
             default => __('admin.audit_source_manual'),
         };
     }

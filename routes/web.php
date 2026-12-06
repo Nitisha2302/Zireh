@@ -11,6 +11,8 @@ use App\Livewire\Admin\Lesson\LessonListPage;
 use App\Livewire\Admin\News\NewsCreatePage;
 use App\Livewire\Admin\News\NewsEditPage;
 use App\Livewire\Admin\News\NewsListPage;
+use App\Livewire\Admin\Order\BulkStatusUploadDetailPage as AdminBulkStatusUploadDetailPage;
+use App\Livewire\Admin\Order\BulkStatusUploadPage as AdminBulkStatusUploadPage;
 use App\Livewire\Admin\Order\ExceptionListPage as AdminExceptionListPage;
 use App\Livewire\Admin\Order\OrderAuditLogListPage;
 use App\Livewire\Admin\Order\OrderDetailPage;
@@ -61,6 +63,8 @@ use App\Livewire\Admin\Warehouse\WarehouseEditPage;
 use App\Livewire\Admin\Warehouse\WarehouseListPage;
 use App\Livewire\Admin\Warehouse\WarehouseShowPage;
 use App\Livewire\Authenticate\LoginPage;
+use App\Livewire\Warehouse\China\BulkStatusUploadDetailPage as ChinaBulkStatusUploadDetailPage;
+use App\Livewire\Warehouse\China\BulkStatusUploadPage as ChinaBulkStatusUploadPage;
 use App\Livewire\Warehouse\China\ExceptionListPage as ChinaExceptionListPage;
 use App\Livewire\Warehouse\China\LoginPage as ChinaLoginPage;
 use App\Livewire\Warehouse\China\OrderDetailPage as ChinaOrderDetailPage;
@@ -70,6 +74,8 @@ use App\Livewire\Warehouse\China\ProfilePage as ChinaProfilePage;
 use App\Livewire\Warehouse\China\ShipmentCreatePage as ChinaShipmentCreatePage;
 use App\Livewire\Warehouse\China\ShipmentDetailPage as ChinaShipmentDetailPage;
 use App\Livewire\Warehouse\China\ShipmentListPage as ChinaShipmentListPage;
+use App\Livewire\Warehouse\Tajikistan\BulkStatusUploadDetailPage as TajikistanBulkStatusUploadDetailPage;
+use App\Livewire\Warehouse\Tajikistan\BulkStatusUploadPage as TajikistanBulkStatusUploadPage;
 use App\Livewire\Warehouse\Tajikistan\ExceptionListPage as TajikistanExceptionListPage;
 use App\Livewire\Warehouse\Tajikistan\LoginPage as TajikistanLoginPage;
 use App\Livewire\Warehouse\Tajikistan\OrderDetailPage as TajikistanOrderDetailPage;
@@ -98,6 +104,8 @@ Route::get('china/login', ChinaLoginPage::class)->name('china.login');
 Route::prefix('china')->name('china.')->middleware(['is_auth:admin', 'admin.role:china_warehouse'])->group(function () {
     Route::get('profile', ChinaProfilePage::class)->name('profile');
     Route::get('orders', ChinaOrderListPage::class)->name('orders.index');
+    Route::get('orders/bulk-upload', ChinaBulkStatusUploadPage::class)->name('orders.bulk-upload');
+    Route::get('orders/bulk-uploads/{upload}', ChinaBulkStatusUploadDetailPage::class)->name('orders.bulk-uploads.show');
     Route::get('orders/{order}', ChinaOrderDetailPage::class)->name('orders.show');
     Route::get('shipments', ChinaShipmentListPage::class)->name('shipments.index');
     Route::get('shipments/create', ChinaShipmentCreatePage::class)->name('shipments.create');
@@ -112,6 +120,8 @@ Route::get('tajikistan/login', TajikistanLoginPage::class)->name('tajikistan.log
 Route::prefix('tajikistan')->name('tajikistan.')->middleware(['is_auth:admin', 'admin.role:tajikistan_warehouse'])->group(function () {
     Route::get('profile', TajikistanProfilePage::class)->name('profile');
     Route::get('orders', TajikistanOrderListPage::class)->name('orders.index');
+    Route::get('orders/bulk-upload', TajikistanBulkStatusUploadPage::class)->name('orders.bulk-upload');
+    Route::get('orders/bulk-uploads/{upload}', TajikistanBulkStatusUploadDetailPage::class)->name('orders.bulk-uploads.show');
     Route::get('orders/{order}', TajikistanOrderDetailPage::class)->name('orders.show');
     Route::get('shipments', TajikistanShipmentListPage::class)->name('shipments.index');
     Route::get('shipments/{shipment}', TajikistanShipmentDetailPage::class)->name('shipments.show');
@@ -146,6 +156,8 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
         Route::get('settings/privacy-terms', PrivacyTermsSettingsPage::class)->name('settings.privacy-terms');
 
         Route::get('orders', OrderListPage::class)->name('orders.index');
+        Route::get('orders/bulk-upload', AdminBulkStatusUploadPage::class)->name('orders.bulk-upload');
+        Route::get('orders/bulk-uploads/{upload}', AdminBulkStatusUploadDetailPage::class)->name('orders.bulk-uploads.show');
         Route::get('orders/{order}', OrderDetailPage::class)->name('orders.show');
         Route::get('exceptions', AdminExceptionListPage::class)->name('exceptions.index');
         Route::get('order-audit-logs', OrderAuditLogListPage::class)->name('order-audit-logs.index');

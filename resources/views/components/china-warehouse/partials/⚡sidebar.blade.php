@@ -18,10 +18,16 @@ new class extends Component {};
         <div class="menu-inner-shadow"></div>
 
         <ul class="menu-inner py-1">
-            <li class="menu-item {{ request()->routeIs('china.orders.*') ? 'active' : '' }}">
+            <li class="menu-item {{ request()->routeIs('china.orders.index') || request()->routeIs('china.orders.show') ? 'active' : '' }}">
                 <a href="{{ route('china.orders.index') }}" class="menu-link">
                     <i class="menu-icon icon-base ti tabler-building-warehouse"></i>
                     <div>{{ __('admin.china_warehouse_orders') }}</div>
+                </a>
+            </li>
+            <li class="menu-item {{ request()->routeIs('china.orders.bulk-upload*') || request()->routeIs('china.orders.bulk-uploads.*') ? 'active' : '' }}">
+                <a href="{{ route('china.orders.bulk-upload') }}" class="menu-link">
+                    <i class="menu-icon icon-base ti tabler-file-spreadsheet"></i>
+                    <div>{{ __('admin.bulk_status_upload') }}</div>
                 </a>
             </li>
             <li class="menu-item {{ request()->routeIs('china.shipments.*') ? 'active' : '' }}">

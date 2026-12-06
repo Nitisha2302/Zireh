@@ -26,10 +26,16 @@ new class extends Component {
         <div class="menu-inner-shadow"></div>
 
         <ul class="menu-inner py-1">
-            <li class="menu-item {{ request()->routeIs('tajikistan.orders.*') ? 'active' : '' }}">
+            <li class="menu-item {{ request()->routeIs('tajikistan.orders.index') || request()->routeIs('tajikistan.orders.show') ? 'active' : '' }}">
                 <a href="{{ route('tajikistan.orders.index') }}" class="menu-link">
                     <i class="menu-icon icon-base ti tabler-map-pin"></i>
                     <div>{{ __('admin.tajikistan_warehouse_orders') }}</div>
+                </a>
+            </li>
+            <li class="menu-item {{ request()->routeIs('tajikistan.orders.bulk-upload*') || request()->routeIs('tajikistan.orders.bulk-uploads.*') ? 'active' : '' }}">
+                <a href="{{ route('tajikistan.orders.bulk-upload') }}" class="menu-link">
+                    <i class="menu-icon icon-base ti tabler-file-spreadsheet"></i>
+                    <div>{{ __('admin.bulk_status_upload') }}</div>
                 </a>
             </li>
             <li class="menu-item {{ request()->routeIs('tajikistan.shipments.*') ? 'active' : '' }}">

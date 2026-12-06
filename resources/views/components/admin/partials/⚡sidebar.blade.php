@@ -78,9 +78,14 @@ new class extends Component {
                     <div>{{ __('admin.orders') }}</div>
                 </a>
                 <ul class="menu-sub">
-                    <li class="menu-item {{ request()->routeIs('admin.orders.*') ? 'active' : '' }}">
+                    <li class="menu-item {{ request()->routeIs('admin.orders.index') || request()->routeIs('admin.orders.show') ? 'active' : '' }}">
                         <a href="{{ route('admin.orders.index') }}" class="menu-link">
                             <div>{{ __('admin.order_list') }}</div>
+                        </a>
+                    </li>
+                    <li class="menu-item {{ request()->routeIs('admin.orders.bulk-upload*') || request()->routeIs('admin.orders.bulk-uploads.*') ? 'active' : '' }}">
+                        <a href="{{ route('admin.orders.bulk-upload') }}" class="menu-link">
+                            <div>{{ __('admin.bulk_status_upload') }}</div>
                         </a>
                     </li>
                     <li class="menu-item {{ request()->routeIs('admin.order-statuses.*') ? 'active' : '' }}">

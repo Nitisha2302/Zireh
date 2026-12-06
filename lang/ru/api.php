@@ -119,4 +119,6 @@ return [
     'elim_status_cancelled' => 'Отменён',
     'elim_status_closed' => 'Закрыт',
     'elim_status_refunded' => 'Возвращён',
+    'push_order_status_title' => 'Статус заказа обновлён',
+    'push_order_status_body' => 'Ваш заказ :order теперь в статусе: :status.',
 ];

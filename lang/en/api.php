@@ -222,4 +222,6 @@ return [
     'elim_status_cancelled' => 'Cancelled',
     'elim_status_closed' => 'Closed',
     'elim_status_refunded' => 'Refunded',
+    'push_order_status_title' => 'Order Status Updated',
+    'push_order_status_body' => 'Your order :order is now: :status.',
 ];

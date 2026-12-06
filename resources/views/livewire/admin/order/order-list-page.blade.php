@@ -6,6 +6,9 @@
                     <h4 class="mb-1">{{ __('admin.customer_orders') }}</h4>
                     <p class="mb-0 text-body-secondary">{{ __('admin.customer_orders_description') }}</p>
                 </div>
+                <a href="{{ route('admin.orders.bulk-upload') }}" class="btn btn-primary">
+                    <i class="icon-base ti tabler-file-spreadsheet me-1"></i> {{ __('admin.bulk_status_upload') }}
+                </a>
             </div>
         </div>
 

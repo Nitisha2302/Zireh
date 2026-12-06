@@ -120,4 +120,6 @@ return [
     'elim_status_cancelled' => 'Бекор шуд',
     'elim_status_closed' => 'Пӯшида шуд',
     'elim_status_refunded' => 'Баргардонида шуд',
+    'push_order_status_title' => 'Ҳолати фармоиш навсозӣ шуд',
+    'push_order_status_body' => 'Фармоиши шумо :order акнун дар ҳолати: :status.',
 ];

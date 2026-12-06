@@ -110,4 +110,13 @@ return [
         'default_rate' => env('EXCHANGE_RATE_DEFAULT', 1.5),
     ],
 
+    'firebase' => [
+        'enabled' => env('FIREBASE_PUSH_ENABLED', true),
+        'project_id' => env('FIREBASE_PROJECT_ID', 'zirehcargo-e9182'),
+        'credentials_path' => env('FIREBASE_CREDENTIALS_PATH', storage_path('app/private/firebase-credentials.json')),
+        'client_email' => env('FIREBASE_CLIENT_EMAIL'),
+        'private_key' => env('FIREBASE_PRIVATE_KEY'),
+        'queue_pushes' => env('FIREBASE_QUEUE_PUSHES', false),
+    ],
+
 ];
