@@ -12,6 +12,9 @@
                         @endif
                     </p>
                 </div>
+                <a href="{{ route('tajikistan.orders.bulk-upload') }}" class="btn btn-primary">
+                    <i class="icon-base ti tabler-file-spreadsheet me-1"></i> {{ __('admin.bulk_status_upload') }}
+                </a>
             </div>
         </div>
 

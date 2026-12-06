@@ -485,3 +485,99 @@ it('supports livewire preview, apply, history view, and role permissions across 
         ->assertSee($orderForWh1->parcel_code)
         ->assertSee('MISSING-CODE-XYZ');
 });
+
+it('handles client scanner format with leading blank row, empty column A, chinese header 单号, and snapshot tracking numbers', function () {
+    $admin = createBulkTestAdmin(Admin::ROLE_CHINA_WAREHOUSE);
+    $warehouse = createBulkTestWarehouse('WH-CLIENT-01');
+    $customer = User::factory()->create();
+
+    $orderDirect = createBulkTestOrder($customer, $warehouse, [
+        'parcel_tracking_id' => 'JT5514478038566',
+        'status' => OrderStatus::CODE_PAID,
+    ]);
+
+    // Order whose tracking number was stored in Elim detail snapshot rather than parcel_tracking_id
+    $orderFromSnapshot = createBulkTestOrder($customer, $warehouse, [
+        'parcel_tracking_id' => null,
+        'status' => OrderStatus::CODE_PAID,
+        'elim_detail_snapshot' => [
+            'data' => [
+                'tracking_numbers' => ['YT8893918328057'],
+                'logistics' => [
+                    'logistics_info' => [
+                        ['mail_no' => '79128648611968'],
+                    ],
+                ],
+            ],
+        ],
+    ]);
+
+    $csvContent = implode("\n", [
+        ',,',
+        ',单号,Status',
+        ',8201640990121,New',
+        ',JT5514478038566,New',
+        ',YT8893918328057,New',
+        ',79128648611968,New',
+        ',79128648611968,New',
+    ]);
+
+    $csvPath = tempnam(sys_get_temp_dir(), 'client_scan_').'.csv';
+    file_put_contents($csvPath, $csvContent);
+
+    try {
+        /** @var BulkOrderStatusUploadService $service */
+        $service = app(BulkOrderStatusUploadService::class);
+        $preview = $service->analyze(
+            $admin,
+            BulkStatusUpload::PANEL_CHINA,
+            $csvPath,
+            'csv',
+            'client_scanner.csv',
+            OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+        );
+
+        expect($preview['file_info']['has_header'])->toBeTrue()
+            ->and($preview['file_info']['selected_column'])->toBe('B')
+            ->and($preview['summary']['total_codes_found'])->toBe(5)
+            ->and($preview['summary']['ready_to_update_count'])->toBe(2)
+            ->and($preview['summary']['duplicate_count'])->toBe(2) // second tracking on same snapshot order + literal duplicate row
+            ->and($preview['summary']['not_found_count'])->toBe(1);
+
+        $upload = $service->apply(
+            $admin,
+            BulkStatusUpload::PANEL_CHINA,
+            $csvPath,
+            'csv',
+            'client_scanner.csv',
+            OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+        );
+
+        expect($upload->updated_count)->toBe(2)
+            ->and($orderDirect->fresh()->status)->toBe(OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE)
+            ->and($orderFromSnapshot->fresh()->status)->toBe(OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE);
+    } finally {
+        @unlink($csvPath);
+    }
+
+    // Also verify the exact same layout encoded inside an .xlsx workbook (empty col A, row 1 blank, row 2 header)
+    $xlsxPath = makeTempXlsxFile([
+        ['', '', ''],
+        ['', '单号', 'Status'],
+        ['', '777435182051736', 'New'],
+        ['', 'SF5119174399038', 'New'],
+    ]);
+
+    try {
+        $reader = app(SpreadsheetOrderCodeReader::class);
+        $parsed = $reader->inspect($xlsxPath, 'xlsx');
+
+        expect($parsed['has_header'])->toBeTrue()
+            ->and($parsed['selected_column'])->toBe('B')
+            ->and($parsed['rows'])->toHaveCount(2)
+            ->and($parsed['rows'][0]['raw_code'])->toBe('777435182051736')
+            ->and($parsed['rows'][1]['raw_code'])->toBe('SF5119174399038');
+    } finally {
+        @unlink($xlsxPath);
+    }
+});

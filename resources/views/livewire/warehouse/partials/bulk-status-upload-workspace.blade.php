@@ -45,7 +45,7 @@
                     <input
                         id="bulk-spreadsheet-file"
                         type="file"
-                        accept=".xlsx,.csv,.tsv,.txt"
+                        accept=".xlsx,.xls,.csv,.tsv,.txt"
                         class="form-control @error('spreadsheetFile') is-invalid @enderror"
                         wire:model="spreadsheetFile"
                     >
@@ -282,7 +282,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse ($previewData['not_found'] as $row)
+                                @forelse (array_slice($previewData['not_found'], 0, 500) as $row)
                                     <tr>
                                         <td class="text-body-secondary">#{{ $row['row_number'] }}</td>
                                         <td><code>{{ $row['normalized_code'] ?: $row['raw_code'] }}</code></td>
@@ -295,6 +295,11 @@
                                 @endforelse
                             </tbody>
                         </table>
+                        @if (count($previewData['not_found']) > 500)
+                            <div class="p-2 small text-body-secondary border-top bg-lighter">
+                                {{ __('admin.bulk_upload_preview_limit_note', ['shown' => 500, 'total' => count($previewData['not_found'])]) }}
+                            </div>
+                        @endif
                     @elseif ($activeTab === 'duplicates')
                         <table class="table table-sm table-hover align-middle mb-0">
                             <thead class="table-light sticky-top">
@@ -305,7 +310,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse ($previewData['duplicates'] as $row)
+                                @forelse (array_slice($previewData['duplicates'], 0, 500) as $row)
                                     <tr>
                                         <td class="text-body-secondary">#{{ $row['row_number'] }}</td>
                                         <td><code>{{ $row['normalized_code'] }}</code></td>
@@ -318,6 +323,11 @@
                                 @endforelse
                             </tbody>
                         </table>
+                        @if (count($previewData['duplicates']) > 500)
+                            <div class="p-2 small text-body-secondary border-top bg-lighter">
+                                {{ __('admin.bulk_upload_preview_limit_note', ['shown' => 500, 'total' => count($previewData['duplicates'])]) }}
+                            </div>
+                        @endif
                     @else
                         @php
                             $combinedIssues = array_merge($previewData['errors'], $previewData['skipped']);
@@ -333,7 +343,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse ($combinedIssues as $row)
+                                @forelse (array_slice($combinedIssues, 0, 500) as $row)
                                     <tr>
                                         <td class="text-body-secondary">#{{ $row['row_number'] }}</td>
                                         <td><code>{{ $row['normalized_code'] ?: $row['raw_code'] }}</code></td>

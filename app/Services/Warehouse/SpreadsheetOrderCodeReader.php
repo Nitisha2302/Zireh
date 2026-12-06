@@ -32,6 +32,14 @@ class SpreadsheetOrderCodeReader
         'track',
         'awb',
         'id',
+        '运单号',
+        '快递单号',
+        '物流单号',
+        '包裹号',
+        '订单号',
+        '单号',
+        '条形码',
+        '条码',
         'номер заказа',
         'трек',
         'штрихкод',
@@ -69,6 +77,7 @@ class SpreadsheetOrderCodeReader
 
         $grid = match ($ext) {
             'xlsx' => $this->readXlsxGrid($filePath),
+            'xls' => $this->readXlsCompatibleGrid($filePath),
             'csv', 'tsv', 'txt' => $this->readDelimitedGrid($filePath, $ext === 'tsv' ? "\t" : null),
             default => throw ValidationException::withMessages([
                 'spreadsheetFile' => [__('admin.bulk_upload_unsupported_format')],
@@ -457,7 +466,131 @@ class SpreadsheetOrderCodeReader
             return $this->cleanCellValue($formatted);
         }
 
+        // Strip Excel's ".0" suffix when long numeric tracking numbers were stored as floats.
+        if (($type === '' || $type === 'n') && preg_match('/^(\d+)\.0+$/', $value, $intMatch) === 1) {
+            return $this->cleanCellValue($intMatch[1]);
+        }
+
         return $this->cleanCellValue($value);
+    }
+
+    /**
+     * Handle .xls files exported by scanner tools (may actually be XLSX, HTML table,
+     * SpreadsheetML XML, or CSV/TSV text). Legacy binary BIFF8 .xls asks user to save as .xlsx/.csv.
+     *
+     * @return array<int, array<string, string>>
+     */
+    protected function readXlsCompatibleGrid(string $filePath): array
+    {
+        $head = (string) file_get_contents($filePath, false, null, 0, 2048);
+
+        // Zip header (PK..) → actually an .xlsx
+        if (str_starts_with($head, "PK\x03\x04")) {
+            return $this->readXlsxGrid($filePath);
+        }
+
+        // Legacy binary OLE2 Compound Document (.xls BIFF8)
+        if (str_starts_with($head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")) {
+            throw ValidationException::withMessages([
+                'spreadsheetFile' => [__('admin.bulk_upload_legacy_xls_hint')],
+            ]);
+        }
+
+        // HTML table masquerading as .xls
+        if (stripos($head, '<table') !== false || stripos($head, '<html') !== false) {
+            return $this->readHtmlTableGrid($filePath);
+        }
+
+        // SpreadsheetML 2003 XML
+        if (stripos($head, 'schemas-microsoft-com:office:spreadsheet') !== false) {
+            return $this->readSpreadsheetMlGrid($filePath);
+        }
+
+        // Otherwise treat as delimited CSV/TSV text
+        return $this->readDelimitedGrid($filePath);
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    protected function readHtmlTableGrid(string $filePath): array
+    {
+        $html = (string) file_get_contents($filePath);
+        if (trim($html) === '') {
+            return [];
+        }
+
+        $dom = new \DOMDocument;
+        libxml_use_internal_errors(true);
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+        libxml_clear_errors();
+
+        $grid = [];
+        $rowNumber = 0;
+        foreach ($dom->getElementsByTagName('tr') as $tr) {
+            $rowNumber++;
+            $cells = [];
+            $colIndex = 0;
+            foreach ($tr->childNodes as $child) {
+                if (! $child instanceof \DOMElement) {
+                    continue;
+                }
+                $tag = strtolower($child->tagName);
+                if ($tag !== 'td' && $tag !== 'th') {
+                    continue;
+                }
+                $val = $this->cleanCellValue($child->textContent);
+                if ($val !== '') {
+                    $cells[self::indexToColumnLetters($colIndex)] = $val;
+                }
+                $colIndex++;
+            }
+            if ($cells !== []) {
+                $grid[$rowNumber] = $cells;
+            }
+        }
+
+        return $grid;
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    protected function readSpreadsheetMlGrid(string $filePath): array
+    {
+        $xml = (string) file_get_contents($filePath);
+        $doc = @simplexml_load_string($xml, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOERROR);
+        if ($doc === false) {
+            return [];
+        }
+
+        $doc->registerXPathNamespace('ss', 'urn:schemas-microsoft-com:office:spreadsheet');
+        $rows = $doc->xpath('//ss:Worksheet[1]//ss:Table/ss:Row') ?: [];
+
+        $grid = [];
+        $rowNumber = 0;
+        foreach ($rows as $rowNode) {
+            $rowNumber++;
+            $cells = [];
+            $colIndex = 0;
+            foreach ($rowNode->children('urn:schemas-microsoft-com:office:spreadsheet')->Cell as $cellNode) {
+                $attrs = $cellNode->attributes('urn:schemas-microsoft-com:office:spreadsheet');
+                if (isset($attrs['Index']) && (int) $attrs['Index'] > 0) {
+                    $colIndex = (int) $attrs['Index'] - 1;
+                }
+                $dataNode = $cellNode->children('urn:schemas-microsoft-com:office:spreadsheet')->Data;
+                $val = $this->cleanCellValue((string) $dataNode);
+                if ($val !== '') {
+                    $cells[self::indexToColumnLetters($colIndex)] = $val;
+                }
+                $colIndex++;
+            }
+            if ($cells !== []) {
+                $grid[$rowNumber] = $cells;
+            }
+        }
+
+        return $grid;
     }
 
     /**
@@ -559,7 +692,7 @@ class SpreadsheetOrderCodeReader
     protected function detectHasHeader(array $firstRow, array $columnKeys): bool
     {
         foreach ($columnKeys as $colKey) {
-            $cell = strtolower(trim((string) ($firstRow[$colKey] ?? '')));
+            $cell = mb_strtolower(trim((string) ($firstRow[$colKey] ?? '')), 'UTF-8');
             if ($cell === '') {
                 continue;
             }
@@ -576,10 +709,10 @@ class SpreadsheetOrderCodeReader
             }
         }
 
-        // If row 1 contains alphabetic labels with spaces (e.g. "Scan Time", "No"), treat it as header.
+        // If row 1 contains alphabetic labels (Latin/Cyrillic/CJK without digits), treat it as header.
         foreach ($columnKeys as $colKey) {
             $cell = trim((string) ($firstRow[$colKey] ?? ''));
-            if ($cell !== '' && preg_match('/^[A-Za-z][A-Za-z\s_\-#]{1,30}$/', $cell) === 1 && ! $this->looksLikeOrderCode($cell)) {
+            if ($cell !== '' && preg_match('/^[\p{L}][\p{L}\s_\-#]{0,30}$/u', $cell) === 1 && ! $this->looksLikeOrderCode($cell)) {
                 return true;
             }
         }
@@ -603,7 +736,7 @@ class SpreadsheetOrderCodeReader
             $bestKeywordRank = PHP_INT_MAX;
 
             foreach ($columnKeys as $colKey) {
-                $header = strtolower(trim((string) ($firstRow[$colKey] ?? '')));
+                $header = mb_strtolower(trim((string) ($firstRow[$colKey] ?? '')), 'UTF-8');
                 if ($header === '') {
                     continue;
                 }

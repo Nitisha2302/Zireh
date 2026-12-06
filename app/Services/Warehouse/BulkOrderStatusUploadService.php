@@ -636,7 +636,149 @@ class BulkOrderStatusUploadService
             }
         }
 
+        // Secondary fallback: check tracking numbers embedded in Elim snapshots or multi-tracking strings
+        $unmatchedKeys = [];
+        foreach ($uniqueEntries as $entry) {
+            $key = strtoupper($entry['normalized_code']);
+            if (! isset($results[$key])) {
+                $unmatchedKeys[$key] = true;
+            }
+        }
+
+        if ($unmatchedKeys !== []) {
+            $snapshotMatchedOrderIdsByCode = [];
+
+            CustomerOrder::query()
+                ->select(['id', 'parcel_tracking_id', 'elim_detail_snapshot', 'elim_create_snapshot'])
+                ->where(function ($q): void {
+                    $q->whereNotNull('elim_detail_snapshot')
+                        ->orWhereNotNull('elim_create_snapshot')
+                        ->orWhere('parcel_tracking_id', 'like', '%,%')
+                        ->orWhere('parcel_tracking_id', 'like', '% %');
+                })
+                ->orderBy('id')
+                ->chunkById(500, function (Collection $orders) use ($unmatchedKeys, &$snapshotMatchedOrderIdsByCode): void {
+                    foreach ($orders as $candidate) {
+                        foreach ($this->extractAllTrackingStringsFromOrder($candidate) as $trackingKey) {
+                            if (isset($unmatchedKeys[$trackingKey])) {
+                                $snapshotMatchedOrderIdsByCode[$trackingKey][$candidate->id] = true;
+                            }
+                        }
+                    }
+                });
+
+            $neededOrderIds = [];
+            foreach ($snapshotMatchedOrderIdsByCode as $orderIdMap) {
+                if (count($orderIdMap) === 1) {
+                    $neededOrderIds[] = (int) array_key_first($orderIdMap);
+                }
+            }
+
+            $loadedOrders = $neededOrderIds !== []
+                ? CustomerOrder::query()->with($relations)->whereIn('id', array_values(array_unique($neededOrderIds)))->get()->keyBy('id')
+                : collect();
+
+            foreach ($snapshotMatchedOrderIdsByCode as $trackingKey => $orderIdMap) {
+                if (count($orderIdMap) === 1) {
+                    $orderId = (int) array_key_first($orderIdMap);
+                    if ($loadedOrders->has($orderId)) {
+                        $results[$trackingKey] = [
+                            'order' => $loadedOrders->get($orderId),
+                            'matched_by' => 'elim_tracking_number',
+                        ];
+                    }
+                } elseif (count($orderIdMap) > 1) {
+                    $results[$trackingKey] = [
+                        'matched_by' => 'elim_tracking_number',
+                        'error' => __('admin.bulk_upload_ambiguous_tracking', [
+                            'code' => $trackingKey,
+                            'count' => count($orderIdMap),
+                        ]),
+                    ];
+                }
+            }
+        }
+
         return $results;
+    }
+
+    /**
+     * Extract all normalized tracking/waybill numbers from parcel_tracking_id and Elim JSON snapshots.
+     *
+     * @return list<string>
+     */
+    protected function extractAllTrackingStringsFromOrder(CustomerOrder $order): array
+    {
+        $codes = [];
+
+        $rawTracking = is_string($order->parcel_tracking_id) ? trim($order->parcel_tracking_id) : '';
+        if ($rawTracking !== '') {
+            foreach (preg_split('/[\s,;]+/', $rawTracking) ?: [] as $part) {
+                $clean = strtoupper(trim($part));
+                if ($clean !== '') {
+                    $codes[$clean] = true;
+                }
+            }
+        }
+
+        $trackingKeys = [
+            'tracking_numbers',
+            'tracking_number',
+            'tracking_no',
+            'trackingno',
+            'logistics_bill_no',
+            'mail_no',
+            'mailno',
+            'waybill_no',
+            'waybill',
+            'express_no',
+            'cp_code_bill',
+        ];
+
+        $walk = function (mixed $node) use (&$walk, &$codes, $trackingKeys): void {
+            if (! is_array($node)) {
+                return;
+            }
+
+            foreach ($node as $key => $value) {
+                $keyLower = is_string($key) ? strtolower($key) : '';
+
+                if (in_array($keyLower, $trackingKeys, true)) {
+                    if (is_scalar($value)) {
+                        $clean = strtoupper(trim((string) $value));
+                        if ($clean !== '' && strlen($clean) >= 5) {
+                            $codes[$clean] = true;
+                        }
+                    } elseif (is_array($value)) {
+                        foreach ($value as $item) {
+                            if (is_scalar($item)) {
+                                $clean = strtoupper(trim((string) $item));
+                                if ($clean !== '' && strlen($clean) >= 5) {
+                                    $codes[$clean] = true;
+                                }
+                            } else {
+                                $walk($item);
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (is_array($value)) {
+                    $walk($value);
+                }
+            }
+        };
+
+        if (is_array($order->elim_detail_snapshot)) {
+            $walk($order->elim_detail_snapshot);
+        }
+        if (is_array($order->elim_create_snapshot)) {
+            $walk($order->elim_create_snapshot);
+        }
+
+        return array_keys($codes);
     }
 
     protected function checkOrderEligibility(CustomerOrder $order, Admin $admin, string $panel): ?string

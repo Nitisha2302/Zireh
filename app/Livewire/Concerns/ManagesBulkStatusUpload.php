@@ -104,7 +104,7 @@ trait ManagesBulkStatusUpload
     {
         $this->validate([
             'targetStatusCode' => ['required', 'string', 'max:50'],
-            'spreadsheetFile' => ['required', 'file', 'mimes:xlsx,csv,tsv,txt', 'max:10240'],
+            'spreadsheetFile' => ['required', 'file', 'extensions:xlsx,xls,csv,tsv,txt', 'max:10240'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -239,7 +239,7 @@ trait ManagesBulkStatusUpload
 
         $this->validate([
             'targetStatusCode' => ['required', 'string', 'max:50'],
-            'spreadsheetFile' => ['required', 'file', 'mimes:xlsx,csv,tsv,txt', 'max:10240'],
+            'spreadsheetFile' => ['required', 'file', 'extensions:xlsx,xls,csv,tsv,txt', 'max:10240'],
         ]);
 
         /** @var Admin $admin */
