@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Warehouse\China;
 
+use App\Livewire\Concerns\ManagesShipmentCargoTracking;
 use App\Models\Admin;
 use App\Models\CustomerOrder;
 use App\Models\Shipment;
@@ -15,6 +16,8 @@ use Livewire\Component;
 #[Layout('layouts::china-warehouse', ['title' => 'Shipment Details'])]
 class ShipmentDetailPage extends Component
 {
+    use ManagesShipmentCargoTracking;
+
     public Shipment $shipment;
 
     public string $statusCode = '';
@@ -27,6 +30,17 @@ class ShipmentDetailPage extends Component
         $admin = Auth::guard('admin')->user();
         $shipmentService->ensureChinaShipmentAccessible($admin, $shipment);
 
+        $this->reloadTrackingShipment($shipment);
+        $this->syncTrackingFieldsFromShipment();
+    }
+
+    protected function trackingShipment(): Shipment
+    {
+        return $this->shipment;
+    }
+
+    protected function reloadTrackingShipment(Shipment $shipment): void
+    {
         $this->shipment = $shipment->load([
             'orderStatus',
             'createdByAdmin',
@@ -49,16 +63,9 @@ class ShipmentDetailPage extends Component
         ]);
 
         try {
-            $this->shipment = $shipmentService->updateShipmentStatus($this->shipment, $this->statusCode, $admin)
-                ->load([
-                    'orderStatus',
-                    'createdByAdmin',
-                    'receivedByAdmin',
-                    'orders.user',
-                    'orders.orderStatus',
-                    'orders.warehouse',
-                ]);
-            $this->statusCode = $this->shipment->status;
+            $updated = $shipmentService->updateShipmentStatus($this->shipment, $this->statusCode, $admin);
+            $this->reloadTrackingShipment($updated);
+            $this->syncTrackingFieldsFromShipment();
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
 
@@ -133,6 +140,8 @@ class ShipmentDetailPage extends Component
                 ? collect()
                 : $shipmentService->listUnassignedOrders(),
             'isLocked' => $this->shipment->isStatusUpdateLocked(),
+            'canEditTracking' => $this->canEditTracking(),
+            'cargoTrackingPreview' => $this->cargoTrackingPreview(),
         ])->title(__('admin.shipment').' '.$this->shipment->shipment_code);
     }
 }

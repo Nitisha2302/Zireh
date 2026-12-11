@@ -150,6 +150,10 @@ class CustomerOrder extends Model
         'pickup_payment_method',
         'pickup_paid_at',
         'pickup_wallet_transaction_id',
+        'cashback_percentage',
+        'cashback_amount_tjs',
+        'cashback_wallet_transaction_id',
+        'cashback_awarded_at',
         'pickup_token',
         'pickup_confirmed_at',
         'pickup_confirmed_by',
@@ -194,6 +198,9 @@ class CustomerOrder extends Model
             'pickup_shipping_volume_fee_tjs' => 'decimal:2',
             'pickup_shipping_snapshot' => 'array',
             'pickup_paid_at' => 'datetime',
+            'cashback_percentage' => 'decimal:2',
+            'cashback_amount_tjs' => 'decimal:2',
+            'cashback_awarded_at' => 'datetime',
             'pickup_confirmed_at' => 'datetime',
             'elim_service_fee_cny' => 'decimal:2',
             'commission_percentage' => 'decimal:2',
@@ -496,6 +503,16 @@ class CustomerOrder extends Model
     public function walletTransaction(): BelongsTo
     {
         return $this->belongsTo(WalletTransaction::class);
+    }
+
+    public function cashbackWalletTransaction(): BelongsTo
+    {
+        return $this->belongsTo(WalletTransaction::class, 'cashback_wallet_transaction_id');
+    }
+
+    public function hasReceivedCashback(): bool
+    {
+        return $this->cashback_awarded_at !== null || $this->cashback_wallet_transaction_id !== null;
     }
 
     public function isVisibleInChinaWarehousePanel(): bool

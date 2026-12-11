@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Api\V1\Auth\ListWalletTransactionsRequest;
 use App\Http\Resources\Api\V1\Auth\WalletResource;
 use App\Http\Resources\Api\V1\Auth\WalletTransactionResource;
+use App\Models\WalletTransaction;
 use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,9 +20,16 @@ class WalletController extends ApiController
     public function show(Request $request): JsonResponse
     {
         $wallet = $this->walletService->getOrCreateWallet($request->user());
+        $totalCashbackEarned = (float) WalletTransaction::query()
+            ->where('user_id', $request->user()->id)
+            ->where('source', WalletTransaction::SOURCE_DELIVERY_CASHBACK)
+            ->where('status', WalletTransaction::STATUS_COMPLETED)
+            ->sum('amount');
 
         return $this->successResponse(
-            (new WalletResource($wallet))->resolve(),
+            array_merge((new WalletResource($wallet))->resolve(), [
+                'total_cashback_earned' => round($totalCashbackEarned, 2),
+            ]),
             __('api.wallet_fetched')
         );
     }

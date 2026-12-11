@@ -12,6 +12,7 @@ use App\Models\UserCartItem;
 use App\Models\UserWallet;
 use App\Services\Currency\CurrencyExchangeService;
 use App\Services\Elim\ElimOrderApiService;
+use App\Services\Wallet\DeliveryCashbackService;
 use App\Services\Wallet\WalletService;
 use App\Services\Warehouse\OrderExceptionService;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,7 @@ class CustomerOrderLifecycleService
     public function __construct(
         private readonly ElimOrderApiService $elimOrders,
         private readonly WalletService $walletService,
+        private readonly DeliveryCashbackService $deliveryCashbackService,
         private readonly OrderCheckoutService $checkoutService,
         private readonly OrderPickupService $pickupService,
         private readonly OrderAuditLogger $auditLogger,
@@ -266,6 +268,7 @@ class CustomerOrderLifecycleService
                 ],
             ],
             'can_pay' => $canPayWallet || $canPayOnline,
+            'cashback' => $this->deliveryCashbackService->previewForOrder($order),
         ]);
     }
 
@@ -295,18 +298,29 @@ class CustomerOrderLifecycleService
 
         $description = 'Pickup shipping payment for order #'.$order->id;
 
-        $transaction = $paymentMethod === CustomerOrder::PAYMENT_METHOD_ONLINE
-            ? $this->walletService->recordPickupShippingOnlinePayment($user, $order, $amountDue, $description)
-            : $this->walletService->payForPickupShipping($user, $order, $amountDue, $description);
+        DB::transaction(function () use ($user, $order, $paymentMethod, $amountDue, $description): void {
+            $transaction = $paymentMethod === CustomerOrder::PAYMENT_METHOD_ONLINE
+                ? $this->walletService->recordPickupShippingOnlinePayment($user, $order, $amountDue, $description)
+                : $this->walletService->payForPickupShipping($user, $order, $amountDue, $description);
 
-        $order->update([
-            'pickup_payment_status' => CustomerOrder::PICKUP_PAYMENT_STATUS_PAID,
-            'pickup_payment_method' => $paymentMethod,
-            'pickup_paid_at' => now(),
-            'pickup_wallet_transaction_id' => $transaction->id,
+            $order->update([
+                'pickup_payment_status' => CustomerOrder::PICKUP_PAYMENT_STATUS_PAID,
+                'pickup_payment_method' => $paymentMethod,
+                'pickup_paid_at' => now(),
+                'pickup_wallet_transaction_id' => $transaction->id,
+            ]);
+
+            $this->deliveryCashbackService->awardForDeliveryPayment($order, $amountDue, $paymentMethod);
+        });
+
+        return $order->fresh()->load([
+            'items',
+            'orderStatus',
+            'warehouse',
+            'shippingMethod',
+            'pickupWalletTransaction',
+            'cashbackWalletTransaction',
         ]);
-
-        return $order->fresh()->load(['items', 'orderStatus', 'warehouse', 'shippingMethod', 'pickupWalletTransaction']);
     }
 
     public function paymentPreview(User $user, CustomerOrder $order): array

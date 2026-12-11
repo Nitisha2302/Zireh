@@ -185,7 +185,10 @@ it('pays pickup shipping online without deducting wallet balance', function () {
         ->assertJsonPath('data.pickup.payment_status', CustomerOrder::PICKUP_PAYMENT_STATUS_PAID)
         ->assertJsonPath('data.pickup.payment_method', 'online');
 
-    expect($walletService->getBalance($fixtures['user']))->toBe($balanceBefore);
+    $expectedCashback = round($fee * 0.01, 2);
+
+    expect($walletService->getBalance($fixtures['user']))
+        ->toBe(round($balanceBefore + $expectedCashback, 2));
 
     $order->refresh();
     $transaction = $order->pickupWalletTransaction;

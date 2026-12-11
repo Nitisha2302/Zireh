@@ -119,7 +119,7 @@ class Platform1688OrderService
         return CustomerOrder::query()
             ->where('user_id', $user->id)
             ->where('platform', UserCartItem::PLATFORM_1688)
-            ->with(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod'])
+            ->with(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod', 'shipment'])
             ->latest()
             ->paginate($perPage);
     }
@@ -129,10 +129,10 @@ class Platform1688OrderService
         $this->ensureOwnership($user, $order);
 
         if ($syncFromElim && $order->elim_order_id && ! $order->is_demo_order) {
-            return $this->lifecycleService->syncFromElim($user, $order);
+            return $this->lifecycleService->syncFromElim($user, $order)->load('shipment');
         }
 
-        return $order->load(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod']);
+        return $order->load(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod', 'shipment']);
     }
 
     protected function itemsForCheckout(UserCartItem $item): Collection

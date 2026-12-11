@@ -105,7 +105,7 @@ class JdOrderService
         return CustomerOrder::query()
             ->where('user_id', $user->id)
             ->where('platform', UserCartItem::PLATFORM_JD)
-            ->with(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod'])
+            ->with(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod', 'shipment'])
             ->latest()
             ->paginate($perPage);
     }
@@ -120,7 +120,7 @@ class JdOrderService
             ]);
         }
 
-        return $order->load(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod']);
+        return $order->load(['items', 'orderStatus', 'warehouse', 'userAddress', 'shippingMethod', 'shipment']);
     }
 
     protected function itemsForCheckout(UserCartItem $item): Collection

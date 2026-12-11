@@ -72,7 +72,7 @@ new class extends Component {
                 </a>
             </li>
 
-            <li class="menu-item {{ request()->routeIs('admin.orders.*') || request()->routeIs('admin.order-statuses.*') || request()->routeIs('admin.exceptions.*') || request()->routeIs('admin.order-audit-logs.*') ? 'open active' : '' }}">
+            <li class="menu-item {{ request()->routeIs('admin.orders.*') || request()->routeIs('admin.shipments.*') || request()->routeIs('admin.order-statuses.*') || request()->routeIs('admin.exceptions.*') || request()->routeIs('admin.order-audit-logs.*') ? 'open active' : '' }}">
                 <a href="javascript:void(0);" class="menu-link menu-toggle">
                     <i class="menu-icon icon-base ti tabler-shopping-cart"></i>
                     <div>{{ __('admin.orders') }}</div>
@@ -86,6 +86,11 @@ new class extends Component {
                     <li class="menu-item {{ request()->routeIs('admin.orders.bulk-upload*') || request()->routeIs('admin.orders.bulk-uploads.*') ? 'active' : '' }}">
                         <a href="{{ route('admin.orders.bulk-upload') }}" class="menu-link">
                             <div>{{ __('admin.bulk_status_upload') }}</div>
+                        </a>
+                    </li>
+                    <li class="menu-item {{ request()->routeIs('admin.shipments.*') ? 'active' : '' }}">
+                        <a href="{{ route('admin.shipments.index') }}" class="menu-link">
+                            <div>{{ __('admin.shipment_management') }}</div>
                         </a>
                     </li>
                     <li class="menu-item {{ request()->routeIs('admin.order-statuses.*') ? 'active' : '' }}">
@@ -172,6 +177,11 @@ new class extends Component {
                     <li class="menu-item {{ request()->routeIs('admin.settings.currency-exchange') ? 'active' : '' }}">
                         <a href="{{ route('admin.settings.currency-exchange') }}" class="menu-link">
                             <div>{{ __('admin.currency_exchange_settings') }}</div>
+                        </a>
+                    </li>
+                    <li class="menu-item {{ request()->routeIs('admin.settings.cashback') ? 'active' : '' }}">
+                        <a href="{{ route('admin.settings.cashback') }}" class="menu-link">
+                            <div>{{ __('admin.cashback_settings') }}</div>
                         </a>
                     </li>
                     <li class="menu-item {{ request()->routeIs('admin.settings.elim-api') ? 'active' : '' }}">

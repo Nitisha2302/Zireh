@@ -36,6 +36,7 @@ use App\Livewire\Admin\ProfilePage;
 use App\Livewire\Admin\Settings\AlifApiLogDetailPage;
 use App\Livewire\Admin\Settings\AlifApiLogListPage;
 use App\Livewire\Admin\Settings\AlifApiSettingsPage;
+use App\Livewire\Admin\Settings\CashbackSettingsPage;
 use App\Livewire\Admin\Settings\ChinaWarehouseLoginSettingsPage;
 use App\Livewire\Admin\Settings\CompanySettingsPage;
 use App\Livewire\Admin\Settings\CurrencyExchangeSettingsPage;
@@ -50,6 +51,9 @@ use App\Livewire\Admin\Settings\FileManagerSettingsPage;
 use App\Livewire\Admin\Settings\PrivacyTermsSettingsPage;
 use App\Livewire\Admin\Settings\RapidApiLogDetailPage;
 use App\Livewire\Admin\Settings\RapidApiLogListPage;
+use App\Livewire\Admin\Shipment\ShipmentCreatePage as AdminShipmentCreatePage;
+use App\Livewire\Admin\Shipment\ShipmentDetailPage as AdminShipmentDetailPage;
+use App\Livewire\Admin\Shipment\ShipmentListPage as AdminShipmentListPage;
 use App\Livewire\Admin\ShippingMethod\ShippingMethodCreatePage;
 use App\Livewire\Admin\ShippingMethod\ShippingMethodEditPage;
 use App\Livewire\Admin\ShippingMethod\ShippingMethodListPage;
@@ -139,6 +143,7 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
 
         Route::get('settings/didit', DiditSettingsPage::class)->name('settings.didit');
         Route::get('settings/file-manager', FileManagerSettingsPage::class)->name('settings.file-manager');
+        Route::get('settings/cashback', CashbackSettingsPage::class)->name('settings.cashback');
         Route::get('settings/currency-exchange', CurrencyExchangeSettingsPage::class)->name('settings.currency-exchange');
         Route::get('settings/elim-api', ElimApiSettingsPage::class)->name('settings.elim-api');
         Route::get('settings/elim-api/logs', ElimApiLogListPage::class)->name('settings.elim-api-logs.index');
@@ -159,6 +164,9 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
         Route::get('orders/bulk-upload', AdminBulkStatusUploadPage::class)->name('orders.bulk-upload');
         Route::get('orders/bulk-uploads/{upload}', AdminBulkStatusUploadDetailPage::class)->name('orders.bulk-uploads.show');
         Route::get('orders/{order}', OrderDetailPage::class)->name('orders.show');
+        Route::get('shipments', AdminShipmentListPage::class)->name('shipments.index');
+        Route::get('shipments/create', AdminShipmentCreatePage::class)->name('shipments.create');
+        Route::get('shipments/{shipment}', AdminShipmentDetailPage::class)->name('shipments.show');
         Route::get('exceptions', AdminExceptionListPage::class)->name('exceptions.index');
         Route::get('order-audit-logs', OrderAuditLogListPage::class)->name('order-audit-logs.index');
 

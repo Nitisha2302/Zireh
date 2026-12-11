@@ -45,6 +45,32 @@
                     @error('status') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                 </div>
 
+                <div class="col-md-6">
+                    <label class="form-label" for="china-create-border-days">{{ __('admin.china_to_border_days') }} <span class="text-danger">*</span></label>
+                    <input
+                        id="china-create-border-days"
+                        type="number"
+                        min="1"
+                        max="365"
+                        class="form-control @error('china_to_border_days') is-invalid @enderror"
+                        wire:model="chinaToBorderDays"
+                    >
+                    @error('china_to_border_days') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label" for="china-create-warehouse-days">{{ __('admin.border_to_warehouse_days') }} <span class="text-danger">*</span></label>
+                    <input
+                        id="china-create-warehouse-days"
+                        type="number"
+                        min="1"
+                        max="365"
+                        class="form-control @error('border_to_warehouse_days') is-invalid @enderror"
+                        wire:model="borderToWarehouseDays"
+                    >
+                    @error('border_to_warehouse_days') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+
                 <div class="col-12">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                         <div>

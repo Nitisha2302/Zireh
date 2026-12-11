@@ -9,10 +9,12 @@ use App\Models\OrderStatusHistory;
 use App\Models\Shipment;
 use App\Services\Order\OrderAuditLogger;
 use App\Services\Order\OrderStatusService;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ShipmentService
@@ -43,6 +45,17 @@ class ShipmentService
     public function listUnassignedOrders(?string $search = null): Collection
     {
         return $this->unassignedOrdersQuery($search)->get();
+    }
+
+    public function paginateAllShipments(
+        ?string $search = null,
+        ?string $statusFilter = null,
+        ?string $stageFilter = null,
+        int $perPage = 15,
+    ): LengthAwarePaginator {
+        return $this->baseShipmentQuery($search, $statusFilter)
+            ->when($stageFilter, fn (Builder $query) => $query->where('tracking_stage', $stageFilter))
+            ->paginate($perPage);
     }
 
     public function paginateChinaShipments(
@@ -120,18 +133,34 @@ class ShipmentService
         $statusCode = trim((string) ($data['status'] ?? OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE));
         $notes = isset($data['notes']) && trim((string) $data['notes']) !== '' ? trim((string) $data['notes']) : null;
         $orderIds = array_values(array_unique(array_map('intval', array_filter((array) ($data['order_ids'] ?? [])))));
+        $chinaToBorderDays = (int) ($data['china_to_border_days'] ?? Shipment::DEFAULT_CHINA_TO_BORDER_DAYS);
+        $borderToWarehouseDays = (int) ($data['border_to_warehouse_days'] ?? Shipment::DEFAULT_BORDER_TO_WAREHOUSE_DAYS);
+        $chinaDepartedAtInput = isset($data['china_departed_at']) && trim((string) $data['china_departed_at']) !== ''
+            ? trim((string) $data['china_departed_at'])
+            : null;
+        $trackingStageInput = isset($data['tracking_stage']) && trim((string) $data['tracking_stage']) !== ''
+            ? trim((string) $data['tracking_stage'])
+            : null;
 
         validator([
             'shipment_code' => $shipmentCode,
             'status' => $statusCode,
             'notes' => $notes,
             'order_ids' => $orderIds,
+            'china_to_border_days' => $chinaToBorderDays,
+            'border_to_warehouse_days' => $borderToWarehouseDays,
+            'china_departed_at' => $chinaDepartedAtInput,
+            'tracking_stage' => $trackingStageInput,
         ], [
             'shipment_code' => ['required', 'string', 'max:120', 'unique:shipments,shipment_code'],
             'status' => ['required', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'order_ids' => ['required', 'array', 'min:1'],
             'order_ids.*' => ['integer', 'exists:customer_orders,id'],
+            'china_to_border_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'border_to_warehouse_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'china_departed_at' => ['nullable', 'date'],
+            'tracking_stage' => ['nullable', 'string', Rule::in(Shipment::TRACKING_STAGES)],
         ], [
             'shipment_code.required' => __('admin.shipment_code_required'),
             'shipment_code.unique' => __('admin.shipment_code_already_exists'),
@@ -140,8 +169,19 @@ class ShipmentService
         ])->validate();
 
         $status = $this->resolveValidStatus($statusCode);
+        $trackingStage = $trackingStageInput ?? $this->inferStageFromStatus($status->code);
 
-        return DB::transaction(function () use ($admin, $shipmentCode, $status, $notes, $orderIds): Shipment {
+        return DB::transaction(function () use (
+            $admin,
+            $shipmentCode,
+            $status,
+            $notes,
+            $orderIds,
+            $chinaToBorderDays,
+            $borderToWarehouseDays,
+            $chinaDepartedAtInput,
+            $trackingStage
+        ): Shipment {
             $orders = CustomerOrder::query()
                 ->whereIn('id', $orderIds)
                 ->lockForUpdate()
@@ -167,11 +207,20 @@ class ShipmentService
                 }
             }
 
-            $isTajikistanStatus = in_array($status->code, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true);
+            $isTajikistanStatus = in_array($status->code, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)
+                || $trackingStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
+            $chinaDepartedAt = $chinaDepartedAtInput !== null
+                ? Carbon::parse($chinaDepartedAtInput)
+                : ($trackingStage !== Shipment::STAGE_AT_CHINA_WAREHOUSE ? now() : null);
 
             $shipment = Shipment::query()->create([
                 'shipment_code' => $shipmentCode,
                 'status' => $status->code,
+                'tracking_stage' => $trackingStage,
+                'china_to_border_days' => $chinaToBorderDays,
+                'border_to_warehouse_days' => $borderToWarehouseDays,
+                'china_departed_at' => $chinaDepartedAt,
+                'tajikistan_arrived_at' => $isTajikistanStatus ? now() : null,
                 'notes' => $notes,
                 'created_by_admin_id' => $admin->id,
                 'received_in_tajikistan_at' => $isTajikistanStatus ? now() : null,
@@ -297,12 +346,24 @@ class ShipmentService
         $status = $this->resolveValidStatus($statusCode);
 
         return DB::transaction(function () use ($shipment, $status, $admin): Shipment {
+            $inferredStage = $this->inferStageFromStatus($status->code, $shipment->effectiveTrackingStage());
+
             $updates = [
                 'status' => $status->code,
+                'tracking_stage' => $inferredStage,
             ];
 
+            if ($inferredStage === Shipment::STAGE_DEPARTED_CHINA && $shipment->china_departed_at === null) {
+                $updates['china_departed_at'] = now();
+            }
+
             if (in_array($status->code, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)) {
-                $updates['received_in_tajikistan_at'] = $shipment->received_in_tajikistan_at ?? now();
+                $now = now();
+                $updates['china_departed_at'] = $shipment->china_departed_at ?? $now;
+                $updates['border_arrived_at'] = $shipment->border_arrived_at ?? $now;
+                $updates['border_crossed_at'] = $shipment->border_crossed_at ?? $now;
+                $updates['tajikistan_arrived_at'] = $shipment->tajikistan_arrived_at ?? $now;
+                $updates['received_in_tajikistan_at'] = $shipment->received_in_tajikistan_at ?? $now;
                 $updates['received_by_admin_id'] = $shipment->received_by_admin_id ?? $admin?->id;
             }
 
@@ -328,6 +389,151 @@ class ShipmentService
         });
     }
 
+    /**
+     * Configure shipment-level estimated transit durations, actual milestone dates,
+     * and manual cargo tracking stage overrides, cascading corresponding order status updates.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateCargoTracking(
+        Shipment $shipment,
+        array $data,
+        ?Admin $admin = null,
+        bool $allowUnlockedOverride = false,
+    ): Shipment {
+        if (! $allowUnlockedOverride && $shipment->isStatusUpdateLocked()) {
+            throw ValidationException::withMessages([
+                'trackingStage' => [__('admin.shipment_status_locked_in_tajikistan')],
+            ]);
+        }
+
+        $trackingStage = trim((string) ($data['tracking_stage'] ?? $shipment->effectiveTrackingStage()));
+        $chinaToBorderDays = (int) ($data['china_to_border_days'] ?? $shipment->china_to_border_days ?? Shipment::DEFAULT_CHINA_TO_BORDER_DAYS);
+        $borderToWarehouseDays = (int) ($data['border_to_warehouse_days'] ?? $shipment->border_to_warehouse_days ?? Shipment::DEFAULT_BORDER_TO_WAREHOUSE_DAYS);
+
+        $parseNullableDate = static function (mixed $value): ?Carbon {
+            if ($value instanceof Carbon) {
+                return $value;
+            }
+            if (! is_string($value) || trim($value) === '') {
+                return null;
+            }
+
+            return Carbon::parse(trim($value));
+        };
+
+        validator([
+            'tracking_stage' => $trackingStage,
+            'china_to_border_days' => $chinaToBorderDays,
+            'border_to_warehouse_days' => $borderToWarehouseDays,
+            'china_departed_at' => $data['china_departed_at'] ?? null,
+            'border_arrived_at' => $data['border_arrived_at'] ?? null,
+            'border_crossed_at' => $data['border_crossed_at'] ?? null,
+            'tajikistan_arrived_at' => $data['tajikistan_arrived_at'] ?? null,
+        ], [
+            'tracking_stage' => ['required', 'string', Rule::in(Shipment::TRACKING_STAGES)],
+            'china_to_border_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'border_to_warehouse_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'china_departed_at' => ['nullable', 'date'],
+            'border_arrived_at' => ['nullable', 'date'],
+            'border_crossed_at' => ['nullable', 'date'],
+            'tajikistan_arrived_at' => ['nullable', 'date'],
+        ])->validate();
+
+        $chinaDepartedAt = array_key_exists('china_departed_at', $data)
+            ? $parseNullableDate($data['china_departed_at'])
+            : $shipment->china_departed_at;
+        $borderArrivedAt = array_key_exists('border_arrived_at', $data)
+            ? $parseNullableDate($data['border_arrived_at'])
+            : $shipment->border_arrived_at;
+        $borderCrossedAt = array_key_exists('border_crossed_at', $data)
+            ? $parseNullableDate($data['border_crossed_at'])
+            : $shipment->border_crossed_at;
+        $tajikistanArrivedAt = array_key_exists('tajikistan_arrived_at', $data)
+            ? $parseNullableDate($data['tajikistan_arrived_at'])
+            : $shipment->tajikistan_arrived_at;
+
+        $now = now();
+        $stageRank = array_flip(Shipment::TRACKING_STAGES);
+        $targetRank = $stageRank[$trackingStage] ?? 0;
+
+        if ($targetRank >= ($stageRank[Shipment::STAGE_DEPARTED_CHINA] ?? 1)) {
+            $chinaDepartedAt ??= $now;
+        }
+        if ($targetRank >= ($stageRank[Shipment::STAGE_ARRIVED_AT_BORDER] ?? 2)) {
+            $borderArrivedAt ??= $now;
+        }
+        if ($targetRank >= ($stageRank[Shipment::STAGE_BORDER_CROSSED] ?? 3)) {
+            $borderCrossedAt ??= $now;
+        }
+        if ($targetRank >= ($stageRank[Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE] ?? 4)) {
+            $tajikistanArrivedAt ??= $now;
+        }
+
+        $mappedOrderStatusCode = $this->orderStatusCodeForTrackingStage($trackingStage, $shipment->status);
+        $targetStatus = $this->resolveValidStatus($mappedOrderStatusCode);
+
+        return DB::transaction(function () use (
+            $shipment,
+            $admin,
+            $trackingStage,
+            $chinaToBorderDays,
+            $borderToWarehouseDays,
+            $chinaDepartedAt,
+            $borderArrivedAt,
+            $borderCrossedAt,
+            $tajikistanArrivedAt,
+            $targetStatus
+        ): Shipment {
+            $isArrivedTj = $trackingStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
+
+            $shipment->update([
+                'tracking_stage' => $trackingStage,
+                'status' => $targetStatus->code,
+                'china_to_border_days' => $chinaToBorderDays,
+                'border_to_warehouse_days' => $borderToWarehouseDays,
+                'china_departed_at' => $chinaDepartedAt,
+                'border_arrived_at' => $borderArrivedAt,
+                'border_crossed_at' => $borderCrossedAt,
+                'tajikistan_arrived_at' => $isArrivedTj ? $tajikistanArrivedAt : null,
+                'received_in_tajikistan_at' => $isArrivedTj
+                    ? ($shipment->received_in_tajikistan_at ?? $tajikistanArrivedAt)
+                    : null,
+                'received_by_admin_id' => $isArrivedTj
+                    ? ($shipment->received_by_admin_id ?? $admin?->id)
+                    : null,
+            ]);
+
+            $orders = $shipment->orders()
+                ->where('status', '!=', OrderStatus::CODE_CANCELLED)
+                ->get();
+
+            $this->auditLogger->withContext(
+                OrderStatusHistory::SOURCE_MANUAL,
+                $admin,
+                sprintf(
+                    'Shipment %s cargo tracking updated (%s)',
+                    $shipment->shipment_code,
+                    Shipment::stageLabel($trackingStage, 'en')
+                ),
+                [
+                    'shipment_id' => $shipment->id,
+                    'shipment_code' => $shipment->shipment_code,
+                    'tracking_stage' => $trackingStage,
+                ],
+                function () use ($orders, $targetStatus): void {
+                    foreach ($orders as $order) {
+                        if ($order->status !== $targetStatus->code) {
+                            $order->update(['status' => $targetStatus->code]);
+                        }
+                    }
+                }
+            );
+
+            return $shipment->fresh(['orderStatus', 'orders.user', 'orders.orderStatus', 'orders.warehouse']);
+        });
+    }
+
     public function markReceivedInTajikistan(
         Shipment $shipment,
         Admin $admin,
@@ -343,9 +549,16 @@ class ShipmentService
         $status = $this->resolveValidStatus($targetStatusCode);
 
         return DB::transaction(function () use ($shipment, $admin, $status): Shipment {
+            $now = now();
+
             $shipment->update([
                 'status' => $status->code,
-                'received_in_tajikistan_at' => now(),
+                'tracking_stage' => Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE,
+                'china_departed_at' => $shipment->china_departed_at ?? $now,
+                'border_arrived_at' => $shipment->border_arrived_at ?? $now,
+                'border_crossed_at' => $shipment->border_crossed_at ?? $now,
+                'tajikistan_arrived_at' => $shipment->tajikistan_arrived_at ?? $now,
+                'received_in_tajikistan_at' => $now,
                 'received_by_admin_id' => $admin->id,
             ]);
 
@@ -367,6 +580,37 @@ class ShipmentService
 
             return $shipment->fresh(['orderStatus', 'orders.user', 'orders.orderStatus', 'orders.warehouse']);
         });
+    }
+
+    protected function inferStageFromStatus(string $statusCode, ?string $currentStage = null): string
+    {
+        if (in_array($statusCode, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)) {
+            return Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
+        }
+
+        if ($statusCode === OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN) {
+            if (in_array($currentStage, [Shipment::STAGE_ARRIVED_AT_BORDER, Shipment::STAGE_BORDER_CROSSED], true)) {
+                return $currentStage;
+            }
+
+            return Shipment::STAGE_DEPARTED_CHINA;
+        }
+
+        return Shipment::STAGE_AT_CHINA_WAREHOUSE;
+    }
+
+    protected function orderStatusCodeForTrackingStage(string $stage, string $currentOrderStatus): string
+    {
+        return match ($stage) {
+            Shipment::STAGE_AT_CHINA_WAREHOUSE => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+            Shipment::STAGE_DEPARTED_CHINA,
+            Shipment::STAGE_ARRIVED_AT_BORDER,
+            Shipment::STAGE_BORDER_CROSSED => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
+            Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => in_array($currentOrderStatus, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)
+                ? $currentOrderStatus
+                : OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN,
+            default => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+        };
     }
 
     protected function resolveValidStatus(string $statusCode): OrderStatus

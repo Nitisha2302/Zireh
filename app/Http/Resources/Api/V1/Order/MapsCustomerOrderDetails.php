@@ -4,6 +4,8 @@ namespace App\Http\Resources\Api\V1\Order;
 
 use App\Http\Resources\Api\V1\WarehouseResource;
 use App\Models\OrderStatus;
+use App\Services\Wallet\DeliveryCashbackService;
+use App\Services\Warehouse\ShipmentCargoTrackingCalculator;
 
 trait MapsCustomerOrderDetails
 {
@@ -49,6 +51,7 @@ trait MapsCustomerOrderDetails
         }
 
         $elimStatus = $this->resolvedElimStatus();
+        $cashbackPreview = app(DeliveryCashbackService::class)->previewForOrder($this->resource);
 
         return [
             'payment_method' => $this->payment_method,
@@ -72,6 +75,8 @@ trait MapsCustomerOrderDetails
             'warehouse' => $warehouse,
             'delivery_address' => $deliveryAddress,
             'shipping_method' => $shippingMethod,
+            'cargo_tracking' => app(ShipmentCargoTrackingCalculator::class)->forOrder($this->resource),
+            'cashback' => $cashbackPreview,
             'pickup' => $this->when(
                 $this->pickup_token !== null || $this->isReadyForPickup(),
                 fn () => [
@@ -94,6 +99,7 @@ trait MapsCustomerOrderDetails
                         'payload' => $this->pickupQrPayload(),
                     ],
                     'paid_at' => $this->pickup_paid_at,
+                    'cashback' => $cashbackPreview,
                 ]
             ),
         ];

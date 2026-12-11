@@ -2,12 +2,36 @@
 
 namespace App\Models;
 
+use App\Services\Warehouse\ShipmentCargoTrackingCalculator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Shipment extends Model
 {
+    public const STAGE_AT_CHINA_WAREHOUSE = 'at_china_warehouse';
+
+    public const STAGE_DEPARTED_CHINA = 'departed_china';
+
+    public const STAGE_ARRIVED_AT_BORDER = 'arrived_at_border';
+
+    public const STAGE_BORDER_CROSSED = 'border_crossed';
+
+    public const STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE = 'arrived_at_tajikistan_warehouse';
+
+    public const DEFAULT_CHINA_TO_BORDER_DAYS = 5;
+
+    public const DEFAULT_BORDER_TO_WAREHOUSE_DAYS = 6;
+
+    /** @var list<string> */
+    public const TRACKING_STAGES = [
+        self::STAGE_AT_CHINA_WAREHOUSE,
+        self::STAGE_DEPARTED_CHINA,
+        self::STAGE_ARRIVED_AT_BORDER,
+        self::STAGE_BORDER_CROSSED,
+        self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE,
+    ];
+
     /** @var list<string> */
     public const TAJIKISTAN_RECEIVED_STATUSES = [
         OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN,
@@ -20,6 +44,13 @@ class Shipment extends Model
     protected $fillable = [
         'shipment_code',
         'status',
+        'tracking_stage',
+        'china_to_border_days',
+        'border_to_warehouse_days',
+        'china_departed_at',
+        'border_arrived_at',
+        'border_crossed_at',
+        'tajikistan_arrived_at',
         'notes',
         'created_by_admin_id',
         'received_in_tajikistan_at',
@@ -29,6 +60,12 @@ class Shipment extends Model
     protected function casts(): array
     {
         return [
+            'china_to_border_days' => 'integer',
+            'border_to_warehouse_days' => 'integer',
+            'china_departed_at' => 'datetime',
+            'border_arrived_at' => 'datetime',
+            'border_crossed_at' => 'datetime',
+            'tajikistan_arrived_at' => 'datetime',
             'received_in_tajikistan_at' => 'datetime',
         ];
     }
@@ -56,11 +93,60 @@ class Shipment extends Model
     public function isReceivedInTajikistan(): bool
     {
         return $this->received_in_tajikistan_at !== null
+            || $this->tajikistan_arrived_at !== null
+            || $this->tracking_stage === self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE
             || in_array($this->status, self::TAJIKISTAN_RECEIVED_STATUSES, true);
     }
 
     public function isStatusUpdateLocked(): bool
     {
         return $this->isReceivedInTajikistan();
+    }
+
+    public function effectiveTrackingStage(): string
+    {
+        $stage = $this->tracking_stage;
+        if (is_string($stage) && in_array($stage, self::TRACKING_STAGES, true)) {
+            return $stage;
+        }
+
+        if ($this->isReceivedInTajikistan()) {
+            return self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
+        }
+
+        if ($this->status === OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN) {
+            return self::STAGE_DEPARTED_CHINA;
+        }
+
+        return self::STAGE_AT_CHINA_WAREHOUSE;
+    }
+
+    public static function stageLabel(string $stage, ?string $locale = null): string
+    {
+        $key = 'admin.cargo_stage_'.$stage;
+        $translated = __($key, [], $locale ?? app()->getLocale());
+
+        return $translated !== $key
+            ? $translated
+            : (string) str($stage)->replace('_', ' ')->title();
+    }
+
+    public static function stageBadgeClass(string $stage): string
+    {
+        return match ($stage) {
+            self::STAGE_DEPARTED_CHINA => 'bg-label-info',
+            self::STAGE_ARRIVED_AT_BORDER => 'bg-label-warning',
+            self::STAGE_BORDER_CROSSED => 'bg-label-primary',
+            self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => 'bg-label-success',
+            default => 'bg-label-secondary',
+        };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toCargoTrackingArray(?string $locale = null): array
+    {
+        return app(ShipmentCargoTrackingCalculator::class)->forShipment($this, $locale);
     }
 }

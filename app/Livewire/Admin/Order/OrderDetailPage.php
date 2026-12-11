@@ -8,6 +8,7 @@ use App\Services\Elim\ElimOrderApiService;
 use App\Services\Order\CustomerOrderLifecycleService;
 use App\Services\Order\OrderProfitAnalytics;
 use App\Services\Order\OrderStatusService;
+use App\Services\Warehouse\ShipmentCargoTrackingCalculator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
@@ -32,6 +33,7 @@ class OrderDetailPage extends Component
         'commissionSlab',
         'orderStatus',
         'warehouse',
+        'shipment',
         'shippingMethod',
         'refunds',
         'walletTransaction',
@@ -384,6 +386,7 @@ class OrderDetailPage extends Component
             'profit' => $profitAnalytics->forOrder($this->order),
             'elimSummary' => $this->elimDetailSummary(),
             'logisticsPackages' => $this->normalizedLogisticsPackages(),
+            'cargoTracking' => app(ShipmentCargoTrackingCalculator::class)->forOrder($this->order),
         ])->title('Order #'.$this->order->id);
     }
 }

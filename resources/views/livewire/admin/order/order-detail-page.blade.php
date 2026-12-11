@@ -9,6 +9,53 @@
     @endphp
 
     {{-- 1. Top Order Overview & Metadata Card (Elim Portal Style) --}}
+    @if ($cargoTracking)
+        @php
+            $ctPercent = (int) ($cargoTracking['progress_percent'] ?? 0);
+            $ctMoving = (bool) ($cargoTracking['is_moving'] ?? false);
+            $ctStage = (string) ($cargoTracking['tracking_stage'] ?? 'at_china_warehouse');
+        @endphp
+        <div class="card mb-4">
+            <div class="card-body py-3">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="fw-semibold"><i class="icon-base ti tabler-truck me-1"></i> {{ __('admin.cargo_transit_progress') }}</span>
+                        <span class="badge {{ \App\Models\Shipment::stageBadgeClass($ctStage) }}">{{ $cargoTracking['stage_label'] }} ({{ $ctPercent }}%)</span>
+                        @if ($order->shipment)
+                            <a href="{{ route('admin.shipments.show', $order->shipment) }}" class="badge bg-label-secondary text-decoration-none">
+                                {{ $order->shipment->shipment_code }}
+                            </a>
+                        @endif
+                    </div>
+                    <div class="small text-body-secondary">
+                        @if ($cargoTracking['estimated_arrival_at'])
+                            {{ __('admin.cargo_estimated_arrival') }}: <strong>{{ \Carbon\Carbon::parse($cargoTracking['estimated_arrival_at'])->translatedFormat('d M Y') }}</strong>
+                        @elseif ($ctStage === \App\Models\Shipment::STAGE_ARRIVED_AT_BORDER)
+                            <span class="text-warning">{{ __('admin.cargo_waiting_at_border') }}</span>
+                        @endif
+                    </div>
+                </div>
+                <div class="position-relative pt-4 pb-1 px-2">
+                    <div class="progress" style="height: 7px;">
+                        <div class="progress-bar {{ $ctMoving ? 'progress-bar-striped progress-bar-animated' : '' }} {{ $ctPercent >= 100 ? 'bg-success' : 'bg-primary' }}" style="width: {{ $ctPercent }}%;"></div>
+                    </div>
+                    <div class="position-absolute top-0 translate-middle-x" style="left: calc({{ $ctPercent }}% * 0.94 + 3%);">
+                        <span class="badge rounded-pill {{ $ctPercent >= 100 ? 'bg-success' : 'bg-primary' }} px-2 py-1">
+                            <i class="icon-base ti tabler-truck-delivery"></i>
+                        </span>
+                    </div>
+                </div>
+                <div class="row mt-1 small">
+                    @foreach ($cargoTracking['checkpoints'] as $cp)
+                        <div class="col-4 {{ $loop->first ? 'text-start' : ($loop->last ? 'text-end' : 'text-center') }} {{ $cp['reached'] ? 'text-primary fw-medium' : 'text-body-secondary' }}">
+                            {{ __('admin.cargo_checkpoint_'.$cp['key']) }}
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="card mb-4">
         <div class="card-body">
             <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
@@ -357,7 +404,15 @@
                         <dt class="col-4 text-body-secondary fw-normal">WH Address</dt>
                         <dd class="col-8 mb-1">{{ data_get($warehouse, 'address') ? data_get($warehouse, 'address').', '.data_get($warehouse, 'city') : '—' }}</dd>
                         <dt class="col-4 text-body-secondary fw-normal">Method</dt>
-                        <dd class="col-8 mb-0">{{ $order->shippingMethod ? $order->shippingMethod->name.' ('.$order->shippingMethod->code.')' : '—' }}</dd>
+                        <dd class="col-8 mb-1">{{ $order->shippingMethod ? $order->shippingMethod->name.' ('.$order->shippingMethod->code.')' : '—' }}</dd>
+                        @if ($order->pickup_shipping_fee_tjs !== null)
+                            <dt class="col-4 text-body-secondary fw-normal">Delivery Fee</dt>
+                            <dd class="col-8 mb-1">{{ number_format((float) $order->pickup_shipping_fee_tjs, 2) }} TJS ({{ $order->pickup_payment_status ?? 'pending' }})</dd>
+                        @endif
+                        @if ($order->hasReceivedCashback())
+                            <dt class="col-4 text-body-secondary fw-normal">{{ __('admin.delivery_cashback') }}</dt>
+                            <dd class="col-8 mb-0 text-success fw-semibold">+{{ number_format((float) $order->cashback_amount_tjs, 2) }} TJS ({{ number_format((float) $order->cashback_percentage, 2) }}%)</dd>
+                        @endif
                     </dl>
                 </div>
             </div>

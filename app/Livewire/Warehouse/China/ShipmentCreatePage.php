@@ -4,6 +4,7 @@ namespace App\Livewire\Warehouse\China;
 
 use App\Models\Admin;
 use App\Models\OrderStatus;
+use App\Models\Shipment;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\ShipmentService;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +18,10 @@ class ShipmentCreatePage extends Component
     public string $shipmentCode = '';
 
     public string $statusCode = OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE;
+
+    public int|string $chinaToBorderDays = Shipment::DEFAULT_CHINA_TO_BORDER_DAYS;
+
+    public int|string $borderToWarehouseDays = Shipment::DEFAULT_BORDER_TO_WAREHOUSE_DAYS;
 
     public string $notes = '';
 
@@ -96,6 +101,8 @@ class ShipmentCreatePage extends Component
             $shipment = $shipmentService->createShipment($admin, [
                 'shipment_code' => $this->shipmentCode,
                 'status' => $this->statusCode,
+                'china_to_border_days' => (int) $this->chinaToBorderDays,
+                'border_to_warehouse_days' => (int) $this->borderToWarehouseDays,
                 'notes' => $this->notes,
                 'order_ids' => array_map('intval', $this->selectedOrderIds),
             ]);

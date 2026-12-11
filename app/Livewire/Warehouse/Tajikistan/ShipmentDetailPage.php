@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Warehouse\Tajikistan;
 
+use App\Livewire\Concerns\ManagesShipmentCargoTracking;
 use App\Models\Admin;
 use App\Models\Shipment;
 use App\Services\Warehouse\ShipmentService;
@@ -13,6 +14,8 @@ use Livewire\Component;
 #[Layout('layouts::tajikistan-warehouse', ['title' => 'Tajikistan Shipment Details'])]
 class ShipmentDetailPage extends Component
 {
+    use ManagesShipmentCargoTracking;
+
     public Shipment $shipment;
 
     public function mount(Shipment $shipment, ShipmentService $shipmentService): void
@@ -21,6 +24,17 @@ class ShipmentDetailPage extends Component
         $admin = Auth::guard('admin')->user();
         $shipmentService->ensureTajikistanShipmentAccessible($admin, $shipment);
 
+        $this->reloadTrackingShipment($shipment);
+        $this->syncTrackingFieldsFromShipment();
+    }
+
+    protected function trackingShipment(): Shipment
+    {
+        return $this->shipment;
+    }
+
+    protected function reloadTrackingShipment(Shipment $shipment): void
+    {
         $this->shipment = $shipment->load([
             'orderStatus',
             'createdByAdmin',
@@ -38,15 +52,9 @@ class ShipmentDetailPage extends Component
         $shipmentService->ensureTajikistanShipmentAccessible($admin, $this->shipment);
 
         try {
-            $this->shipment = $shipmentService->markReceivedInTajikistan($this->shipment, $admin)
-                ->load([
-                    'orderStatus',
-                    'createdByAdmin',
-                    'receivedByAdmin',
-                    'orders.user',
-                    'orders.orderStatus',
-                    'orders.warehouse',
-                ]);
+            $updated = $shipmentService->markReceivedInTajikistan($this->shipment, $admin);
+            $this->reloadTrackingShipment($updated);
+            $this->syncTrackingFieldsFromShipment();
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
 
@@ -70,6 +78,8 @@ class ShipmentDetailPage extends Component
             'orders' => $orders,
             'isLocked' => $this->shipment->isStatusUpdateLocked(),
             'assignedWarehouse' => $admin->warehouse,
+            'canEditTracking' => $this->canEditTracking(),
+            'cargoTrackingPreview' => $this->cargoTrackingPreview(),
         ])->title(__('admin.shipment').' '.$this->shipment->shipment_code);
     }
 }

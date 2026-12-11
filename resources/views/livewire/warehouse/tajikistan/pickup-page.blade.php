@@ -124,7 +124,10 @@
                             <p class="mb-1"><strong>{{ __('admin.package_weight_g') }}:</strong> {{ $order->packageWeightGrams() !== null ? number_format($order->packageWeightGrams(), 0) : '—' }} g</p>
                         @endif
                         <p class="mb-1"><strong>{{ __('admin.pickup_shipping') }}:</strong> {{ number_format((float) $order->pickup_shipping_fee_tjs, 2) }} TJS</p>
-                        <p class="mb-0"><strong>{{ __('admin.applied_method') }}:</strong> {{ $order->pickup_shipping_calculation_method && trans()->has('admin.pickup_method_'.$order->pickup_shipping_calculation_method) ? __('admin.pickup_method_'.$order->pickup_shipping_calculation_method) : ($order->pickup_shipping_calculation_method ? ucfirst($order->pickup_shipping_calculation_method) : '—') }}</p>
+                        <p class="mb-1"><strong>{{ __('admin.applied_method') }}:</strong> {{ $order->pickup_shipping_calculation_method && trans()->has('admin.pickup_method_'.$order->pickup_shipping_calculation_method) ? __('admin.pickup_method_'.$order->pickup_shipping_calculation_method) : ($order->pickup_shipping_calculation_method ? ucfirst($order->pickup_shipping_calculation_method) : '—') }}</p>
+                        @if ($order->hasReceivedCashback())
+                            <p class="mb-0 text-success"><strong>{{ __('admin.delivery_cashback') }}:</strong> +{{ number_format((float) $order->cashback_amount_tjs, 2) }} TJS ({{ number_format((float) $order->cashback_percentage, 2) }}%)</p>
+                        @endif
                     </div>
                 </div>
 

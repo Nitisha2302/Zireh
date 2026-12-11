@@ -1,0 +1,258 @@
+<?php
+
+use App\Livewire\Admin\Shipment\ShipmentCreatePage as AdminShipmentCreatePage;
+use App\Livewire\Admin\Shipment\ShipmentDetailPage as AdminShipmentDetailPage;
+use App\Livewire\Warehouse\China\ShipmentDetailPage as ChinaShipmentDetailPage;
+use App\Models\Admin;
+use App\Models\CustomerOrder;
+use App\Models\OrderStatus;
+use App\Models\Shipment;
+use App\Models\User;
+use App\Models\Warehouse;
+use App\Services\Warehouse\ShipmentCargoTrackingCalculator;
+use App\Services\Warehouse\ShipmentService;
+use Carbon\Carbon;
+use Database\Seeders\OrderStatusSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->seed(OrderStatusSeeder::class);
+});
+
+function createCargoTrackingAdmin(string $role): Admin
+{
+    return Admin::create([
+        'name' => ucfirst(str_replace('_', ' ', $role)),
+        'username' => $role.'_'.uniqid(),
+        'email' => $role.'_'.uniqid().'@example.com',
+        'role' => $role,
+        'password' => Hash::make('password'),
+        'email_verified_at' => now(),
+    ]);
+}
+
+function createCargoTrackingWarehouse(): Warehouse
+{
+    return Warehouse::create([
+        'warehouse_name' => 'Dushanbe Central',
+        'warehouse_code' => 'WH-DUS-'.uniqid(),
+        'contact_person' => 'Manager',
+        'contact_number' => '+992900000010',
+        'country' => 'Tajikistan',
+        'state' => 'Dushanbe',
+        'city' => 'Dushanbe',
+        'address' => 'Main St 1',
+        'latitude' => 38.55,
+        'longitude' => 68.78,
+        'status' => Warehouse::STATUS_ACTIVE,
+    ]);
+}
+
+function createCargoTrackingOrder(User $user, Warehouse $warehouse, array $overrides = []): CustomerOrder
+{
+    return CustomerOrder::create(array_merge([
+        'user_id' => $user->id,
+        'warehouse_id' => $warehouse->id,
+        'platform' => 'taobao',
+        'elim_order_id' => 'ORD-TRK-'.random_int(100000, 999999),
+        'status' => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+        'payment_status' => 'paid',
+        'payment_method' => 'wallet',
+        'goods_subtotal_cny' => 100,
+        'shipping_fee_cny' => 10,
+        'commission_amount' => 5,
+        'commission_percentage' => 5,
+        'customer_total_cny' => 115,
+        'exchange_rate' => 1.5,
+        'final_amount_tjs' => 172.5,
+    ], $overrides));
+}
+
+it('calculates stage 1 and stage 2 progress and enforces manual checkpoint overrides', function () {
+    $admin = createCargoTrackingAdmin(Admin::ROLE_SUPER_ADMIN);
+    $calculator = app(ShipmentCargoTrackingCalculator::class);
+    $service = app(ShipmentService::class);
+
+    $departedAt = Carbon::parse('2026-12-01 00:00:00');
+
+    $shipment = Shipment::create([
+        'shipment_code' => 'SHP-TRK-001',
+        'status' => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
+        'tracking_stage' => Shipment::STAGE_DEPARTED_CHINA,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+        'china_departed_at' => $departedAt,
+        'created_by_admin_id' => $admin->id,
+    ]);
+
+    // 2.5 days into a 5-day China -> Border stage = halfway along segment 1 (25%)
+    $midStage1 = $calculator->forShipment($shipment, 'en', $departedAt->copy()->addHours(60));
+    expect($midStage1['progress'])->toBe(0.25)
+        ->and($midStage1['progress_percent'])->toBe(25)
+        ->and($midStage1['is_moving'])->toBeTrue();
+
+    // After 7 days (past 5-day estimate) without crossing border: stops at 50% (Border)
+    $cappedAtBorder = $calculator->forShipment($shipment, 'en', $departedAt->copy()->addDays(7));
+    expect($cappedAtBorder['progress'])->toBe(0.5)
+        ->and($cappedAtBorder['progress_percent'])->toBe(50)
+        ->and($cappedAtBorder['is_moving'])->toBeFalse();
+
+    // Manual override after 3 days: Admin sets "Arrived at Border" -> immediately 50% and stopped
+    Carbon::setTestNow($departedAt->copy()->addDays(3));
+    $shipment = $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_ARRIVED_AT_BORDER,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+    ], $admin);
+
+    $atBorder = $calculator->forShipment($shipment, 'en', now());
+    expect($atBorder['tracking_stage'])->toBe(Shipment::STAGE_ARRIVED_AT_BORDER)
+        ->and($atBorder['progress'])->toBe(0.5)
+        ->and($atBorder['is_moving'])->toBeFalse()
+        ->and($shipment->border_arrived_at)->not->toBeNull();
+
+    // Admin sets "Border Crossed" -> starts stage 2 (Border -> Warehouse, 6 days)
+    $crossedAt = now();
+    $shipment = $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_BORDER_CROSSED,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+        'border_crossed_at' => $crossedAt,
+    ], $admin);
+
+    // 3 days into a 6-day stage 2 = 75%
+    $midStage2 = $calculator->forShipment($shipment, 'en', $crossedAt->copy()->addDays(3));
+    expect($midStage2['progress'])->toBe(0.75)
+        ->and($midStage2['progress_percent'])->toBe(75)
+        ->and($midStage2['is_moving'])->toBeTrue();
+
+    // Manual override after only 4 days: Admin sets "Arrived at Tajikistan Warehouse" -> immediately 100%
+    Carbon::setTestNow($crossedAt->copy()->addDays(4));
+    $shipment = $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+    ], $admin);
+
+    $arrived = $calculator->forShipment($shipment, 'en', now());
+    expect($arrived['progress'])->toBe(1.0)
+        ->and($arrived['progress_percent'])->toBe(100)
+        ->and($arrived['is_moving'])->toBeFalse()
+        ->and($shipment->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN)
+        ->and($shipment->tajikistan_arrived_at)->not->toBeNull();
+
+    Carbon::setTestNow();
+});
+
+it('shows identical shipment-level cargo tracking on every order in the same shipment via customer api', function () {
+    $admin = createCargoTrackingAdmin(Admin::ROLE_SUPER_ADMIN);
+    $warehouse = createCargoTrackingWarehouse();
+    $customer1 = User::factory()->create();
+    $customer2 = User::factory()->create();
+
+    $order1 = createCargoTrackingOrder($customer1, $warehouse, ['platform' => 'taobao']);
+    $order2 = createCargoTrackingOrder($customer2, $warehouse, ['platform' => '1688']);
+
+    $service = app(ShipmentService::class);
+    $shipment = $service->createShipment($admin, [
+        'shipment_code' => 'SHP-BATCH-1000',
+        'status' => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
+        'tracking_stage' => Shipment::STAGE_DEPARTED_CHINA,
+        'china_to_border_days' => 4,
+        'border_to_warehouse_days' => 6,
+        'china_departed_at' => now()->subDays(2),
+        'order_ids' => [$order1->id, $order2->id],
+    ]);
+
+    Sanctum::actingAs($customer1);
+    $resp1 = $this->getJson("/api/v1/auth/taobao/orders/{$order1->id}")
+        ->assertOk();
+
+    Sanctum::actingAs($customer2);
+    $resp2 = $this->getJson("/api/v1/auth/1688/orders/{$order2->id}")
+        ->assertOk();
+
+    $track1 = $resp1->json('data.cargo_tracking');
+    $track2 = $resp2->json('data.cargo_tracking');
+
+    expect($track1)->not->toBeNull()
+        ->and($track1['shipment_code'])->toBe('SHP-BATCH-1000')
+        ->and($track1['tracking_stage'])->toBe(Shipment::STAGE_DEPARTED_CHINA)
+        ->and($track1['china_to_border_days'])->toBe(4)
+        ->and($track1['border_to_warehouse_days'])->toBe(6)
+        ->and($track2['shipment_code'])->toBe($track1['shipment_code'])
+        ->and($track2['progress_percent'])->toBe($track1['progress_percent'])
+        ->and($track2['tracking_stage'])->toBe($track1['tracking_stage']);
+
+    // Admin updates shipment to "Arrived at Border" -> both customer orders immediately move to border (50%)
+    $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_ARRIVED_AT_BORDER,
+    ], $admin);
+
+    Sanctum::actingAs($customer1);
+    $this->getJson("/api/v1/auth/taobao/orders/{$order1->id}")
+        ->assertOk()
+        ->assertJsonPath('data.cargo_tracking.tracking_stage', Shipment::STAGE_ARRIVED_AT_BORDER)
+        ->assertJsonPath('data.cargo_tracking.progress_percent', 50);
+
+    Sanctum::actingAs($customer2);
+    $this->getJson("/api/v1/auth/1688/orders/{$order2->id}")
+        ->assertOk()
+        ->assertJsonPath('data.cargo_tracking.tracking_stage', Shipment::STAGE_ARRIVED_AT_BORDER)
+        ->assertJsonPath('data.cargo_tracking.progress_percent', 50);
+});
+
+it('allows super admin and china warehouse to manage shipment tracking settings in panel ui', function () {
+    $superAdmin = createCargoTrackingAdmin(Admin::ROLE_SUPER_ADMIN);
+    $chinaAdmin = createCargoTrackingAdmin(Admin::ROLE_CHINA_WAREHOUSE);
+    $warehouse = createCargoTrackingWarehouse();
+    $customer = User::factory()->create();
+    $order = createCargoTrackingOrder($customer, $warehouse);
+
+    $this->actingAs($superAdmin, 'admin');
+
+    Livewire::test(AdminShipmentCreatePage::class)
+        ->set('shipmentCode', 'SHP-ADMIN-UI-01')
+        ->set('statusCode', OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE)
+        ->set('chinaToBorderDays', 5)
+        ->set('borderToWarehouseDays', 7)
+        ->set('selectedOrderIds', [$order->id])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $shipment = Shipment::query()->where('shipment_code', 'SHP-ADMIN-UI-01')->firstOrFail();
+
+    Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment])
+        ->set('chinaToBorderDays', 4)
+        ->set('borderToWarehouseDays', 8)
+        ->call('applyQuickTrackingStage', Shipment::STAGE_BORDER_CROSSED)
+        ->assertHasNoErrors();
+
+    $shipment->refresh();
+    expect($shipment->tracking_stage)->toBe(Shipment::STAGE_BORDER_CROSSED)
+        ->and($shipment->china_to_border_days)->toBe(4)
+        ->and($shipment->border_to_warehouse_days)->toBe(8)
+        ->and($order->fresh()->status)->toBe(OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN);
+
+    $this->actingAs($superAdmin, 'admin')
+        ->get(route('admin.shipments.index'))
+        ->assertOk()
+        ->assertSee('SHP-ADMIN-UI-01');
+
+    $this->actingAs($chinaAdmin, 'admin')
+        ->get(route('china.shipments.show', $shipment))
+        ->assertOk();
+
+    Livewire::actingAs($chinaAdmin, 'admin')
+        ->test(ChinaShipmentDetailPage::class, ['shipment' => $shipment])
+        ->call('applyQuickTrackingStage', Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE)
+        ->assertHasNoErrors();
+
+    expect($shipment->fresh()->tracking_stage)->toBe(Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE)
+        ->and($order->fresh()->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN);
+});

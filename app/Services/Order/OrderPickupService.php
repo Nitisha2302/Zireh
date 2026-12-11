@@ -8,7 +8,9 @@ use App\Models\OrderStatus;
 use App\Models\OrderStatusHistory;
 use App\Models\ShippingMethod;
 use App\Services\Shipping\ShippingRateService;
+use App\Services\Wallet\DeliveryCashbackService;
 use App\Services\Warehouse\WarehousePanelService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -29,6 +31,7 @@ class OrderPickupService
         private readonly ShippingRateService $shippingRateService,
         private readonly WarehousePanelService $warehousePanelService,
         private readonly OrderAuditLogger $auditLogger,
+        private readonly DeliveryCashbackService $deliveryCashbackService,
     ) {}
 
     public function previewShipping(CustomerOrder $order, array $measurements): array
@@ -158,12 +161,23 @@ class OrderPickupService
             ]);
         }
 
-        $order->update([
-            'pickup_payment_status' => CustomerOrder::PICKUP_PAYMENT_STATUS_PAID,
-            'pickup_paid_at' => now(),
-        ]);
+        DB::transaction(function () use ($order): void {
+            $paymentMethod = $order->pickup_payment_method ?? 'cash';
 
-        return $order->fresh(['user', 'items', 'orderStatus', 'warehouse', 'shippingMethod']);
+            $order->update([
+                'pickup_payment_status' => CustomerOrder::PICKUP_PAYMENT_STATUS_PAID,
+                'pickup_payment_method' => $paymentMethod,
+                'pickup_paid_at' => now(),
+            ]);
+
+            $this->deliveryCashbackService->awardForDeliveryPayment(
+                $order,
+                $order->pickupPaymentAmountTjs(),
+                $paymentMethod
+            );
+        });
+
+        return $order->fresh(['user', 'items', 'orderStatus', 'warehouse', 'shippingMethod', 'cashbackWalletTransaction']);
     }
 
     public function deliver(CustomerOrder $order, Admin $admin, string $source = OrderStatusHistory::SOURCE_BARCODE_SCAN): CustomerOrder
@@ -237,6 +251,7 @@ class OrderPickupService
                 'token' => $order->pickup_token,
                 'payload' => $order->pickupQrPayload(),
             ],
+            'cashback' => $this->deliveryCashbackService->previewForOrder($order),
         ];
     }
 

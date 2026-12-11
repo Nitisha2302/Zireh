@@ -111,7 +111,15 @@
                             <td>
                                 <span class="badge bg-label-{{ $transaction->type === 'credit' ? 'success' : 'danger' }}">{{ $transaction->type === 'credit' ? __('admin.credit') : __('admin.debit') }}</span>
                             </td>
-                            <td>{{ str_replace('_', ' ', $transaction->source) }}</td>
+                            <td>
+                                @if ($transaction->source === \App\Models\WalletTransaction::SOURCE_DELIVERY_CASHBACK)
+                                    <span class="badge bg-label-success">{{ __('admin.wallet_source_delivery_cashback') }}</span>
+                                @elseif (trans()->has('admin.wallet_source_'.$transaction->source))
+                                    {{ __('admin.wallet_source_'.$transaction->source) }}
+                                @else
+                                    {{ str_replace('_', ' ', $transaction->source) }}
+                                @endif
+                            </td>
                             <td class="fw-semibold {{ $transaction->type === 'credit' ? 'text-success' : 'text-danger' }}">
                                 {{ $transaction->type === 'credit' ? '+' : '-' }}сом. {{ number_format((float) $transaction->amount, 2) }}
                             </td>

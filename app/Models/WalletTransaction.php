@@ -24,6 +24,8 @@ class WalletTransaction extends Model
 
     public const SOURCE_PICKUP_SHIPPING_ONLINE_PAYMENT = 'pickup_shipping_online_payment';
 
+    public const SOURCE_DELIVERY_CASHBACK = 'delivery_cashback';
+
     public const SOURCE_ORDER_REFUND = 'order_refund';
 
     /** @deprecated Kept so historical rows keep rendering; new top-ups use SOURCE_ALIF_DEPOSIT. */

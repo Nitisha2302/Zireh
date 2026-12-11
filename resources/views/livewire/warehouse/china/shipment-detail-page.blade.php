@@ -92,6 +92,8 @@
         </div>
     </div>
 
+    @include('livewire.warehouse.partials.shipment-cargo-tracking-panel')
+
     @if (! $isLocked)
         <div class="card mt-4">
             <div class="card-header"><h5 class="mb-0">{{ __('admin.add_order_to_shipment') }}</h5></div>

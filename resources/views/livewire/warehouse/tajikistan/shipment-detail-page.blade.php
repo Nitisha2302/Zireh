@@ -66,6 +66,8 @@
         </div>
     </div>
 
+    @include('livewire.warehouse.partials.shipment-cargo-tracking-panel')
+
     <div class="card mt-4">
         <div class="card-header"><h5 class="mb-0">{{ __('admin.shipment_orders') }} ({{ $orders->count() }})</h5></div>
         <div class="table-responsive">
