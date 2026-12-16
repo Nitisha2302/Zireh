@@ -116,7 +116,7 @@ it('calculates stage 1 and stage 2 progress and enforces manual checkpoint overr
         ->and($atBorder['is_moving'])->toBeFalse()
         ->and($shipment->border_arrived_at)->not->toBeNull();
 
-    // Admin sets "Border Crossed" -> starts stage 2 (Border -> Warehouse, 6 days)
+    // Admin sets "Crossed the border" -> positioned just past the border (55%)
     $crossedAt = now();
     $shipment = $service->updateCargoTracking($shipment, [
         'tracking_stage' => Shipment::STAGE_BORDER_CROSSED,
@@ -125,14 +125,51 @@ it('calculates stage 1 and stage 2 progress and enforces manual checkpoint overr
         'border_crossed_at' => $crossedAt,
     ], $admin);
 
-    // 3 days into a 6-day stage 2 = 75%
-    $midStage2 = $calculator->forShipment($shipment, 'en', $crossedAt->copy()->addDays(3));
-    expect($midStage2['progress'])->toBe(0.75)
-        ->and($midStage2['progress_percent'])->toBe(75)
+    $borderCrossed = $calculator->forShipment($shipment, 'en', $crossedAt);
+    expect($borderCrossed['tracking_stage'])->toBe(Shipment::STAGE_BORDER_CROSSED)
+        ->and($borderCrossed['progress'])->toBe(0.55)
+        ->and($borderCrossed['progress_percent'])->toBe(55)
+        ->and($borderCrossed['is_moving'])->toBeFalse()
+        ->and($borderCrossed['steps'])->toHaveCount(7)
+        ->and($borderCrossed['route']['polyline'])->not->toBeEmpty()
+        ->and($borderCrossed['route']['truck']['lat'])->toBeFloat();
+
+    // Admin sets "En route to Dushanbe" -> starts moving along Tajikistan corridor (0.55 -> 0.90 over 6 days)
+    $enRouteAt = $crossedAt->copy()->addHours(2);
+    Carbon::setTestNow($enRouteAt);
+    $shipment = $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_EN_ROUTE_TO_DUSHANBE,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+        'en_route_to_dushanbe_at' => $enRouteAt,
+    ], $admin);
+
+    // 3 days into 6-day Tajikistan leg => 0.55 + (0.5 * 0.35) = 0.725 (73%)
+    $midStage2 = $calculator->forShipment($shipment, 'en', $enRouteAt->copy()->addDays(3));
+    expect($midStage2['tracking_stage'])->toBe(Shipment::STAGE_EN_ROUTE_TO_DUSHANBE)
+        ->and($midStage2['progress'])->toBe(0.725)
+        ->and($midStage2['progress_percent'])->toBe(73)
         ->and($midStage2['is_moving'])->toBeTrue();
 
-    // Manual override after only 4 days: Admin sets "Arrived at Tajikistan Warehouse" -> immediately 100%
-    Carbon::setTestNow($crossedAt->copy()->addDays(4));
+    // Admin sets "Sorting" -> sits at 95% in Dushanbe sorting hub and syncs orders to sorting_center
+    Carbon::setTestNow($enRouteAt->copy()->addDays(4));
+    $shipment = $service->updateCargoTracking($shipment, [
+        'tracking_stage' => Shipment::STAGE_SORTING,
+        'china_to_border_days' => 5,
+        'border_to_warehouse_days' => 6,
+    ], $admin);
+
+    $sorting = $calculator->forShipment($shipment, 'en', now());
+    expect($sorting['tracking_stage'])->toBe(Shipment::STAGE_SORTING)
+        ->and($sorting['progress'])->toBe(0.95)
+        ->and($sorting['progress_percent'])->toBe(95)
+        ->and($sorting['is_moving'])->toBeFalse()
+        ->and($shipment->status)->toBe(OrderStatus::CODE_SORTING_CENTER)
+        ->and($shipment->sorting_at)->not->toBeNull()
+        ->and($shipment->isStatusUpdateLocked())->toBeFalse();
+
+    // Manual override: Admin sets "Arrived at the warehouse in Dushanbe" -> immediately 100% and locked
+    Carbon::setTestNow($enRouteAt->copy()->addDays(5));
     $shipment = $service->updateCargoTracking($shipment, [
         'tracking_stage' => Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE,
         'china_to_border_days' => 5,
@@ -144,7 +181,8 @@ it('calculates stage 1 and stage 2 progress and enforces manual checkpoint overr
         ->and($arrived['progress_percent'])->toBe(100)
         ->and($arrived['is_moving'])->toBeFalse()
         ->and($shipment->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN)
-        ->and($shipment->tajikistan_arrived_at)->not->toBeNull();
+        ->and($shipment->tajikistan_arrived_at)->not->toBeNull()
+        ->and($shipment->isStatusUpdateLocked())->toBeTrue();
 
     Carbon::setTestNow();
 });
@@ -185,6 +223,8 @@ it('shows identical shipment-level cargo tracking on every order in the same shi
         ->and($track1['tracking_stage'])->toBe(Shipment::STAGE_DEPARTED_CHINA)
         ->and($track1['china_to_border_days'])->toBe(4)
         ->and($track1['border_to_warehouse_days'])->toBe(6)
+        ->and($track1['steps'])->toHaveCount(7)
+        ->and($track1['route']['polyline'])->not->toBeEmpty()
         ->and($track2['shipment_code'])->toBe($track1['shipment_code'])
         ->and($track2['progress_percent'])->toBe($track1['progress_percent'])
         ->and($track2['tracking_stage'])->toBe($track1['tracking_stage']);
@@ -246,7 +286,25 @@ it('allows super admin and china warehouse to manage shipment tracking settings 
 
     $this->actingAs($chinaAdmin, 'admin')
         ->get(route('china.shipments.show', $shipment))
-        ->assertOk();
+        ->assertOk()
+        ->assertSee('5. En route to Dushanbe')
+        ->assertSee('6. Sorting');
+
+    Livewire::actingAs($chinaAdmin, 'admin')
+        ->test(ChinaShipmentDetailPage::class, ['shipment' => $shipment])
+        ->call('applyQuickTrackingStage', Shipment::STAGE_EN_ROUTE_TO_DUSHANBE)
+        ->assertHasNoErrors();
+
+    expect($shipment->fresh()->tracking_stage)->toBe(Shipment::STAGE_EN_ROUTE_TO_DUSHANBE)
+        ->and($order->fresh()->status)->toBe(OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN);
+
+    Livewire::actingAs($chinaAdmin, 'admin')
+        ->test(ChinaShipmentDetailPage::class, ['shipment' => $shipment])
+        ->call('applyQuickTrackingStage', Shipment::STAGE_SORTING)
+        ->assertHasNoErrors();
+
+    expect($shipment->fresh()->tracking_stage)->toBe(Shipment::STAGE_SORTING)
+        ->and($order->fresh()->status)->toBe(OrderStatus::CODE_SORTING_CENTER);
 
     Livewire::actingAs($chinaAdmin, 'admin')
         ->test(ChinaShipmentDetailPage::class, ['shipment' => $shipment])

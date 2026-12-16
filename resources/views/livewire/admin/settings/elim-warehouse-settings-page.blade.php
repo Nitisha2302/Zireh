@@ -69,6 +69,16 @@
                             @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label">Latitude (Map Origin)</label>
+                            <input type="number" step="0.0000001" class="form-control @error('latitude') is-invalid @enderror" wire:model="latitude" placeholder="e.g. 29.3069">
+                            @error('latitude') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Longitude (Map Origin)</label>
+                            <input type="number" step="0.0000001" class="form-control @error('longitude') is-invalid @enderror" wire:model="longitude" placeholder="e.g. 120.0750">
+                            @error('longitude') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        </div>
+                        <div class="col-md-6">
                             <div class="form-check form-switch mt-2">
                                 <input class="form-check-input" type="checkbox" id="china_wh_is_default" wire:model="is_default">
                                 <label class="form-check-label fw-medium" for="china_wh_is_default">

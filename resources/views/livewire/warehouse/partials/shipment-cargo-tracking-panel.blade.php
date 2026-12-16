@@ -34,6 +34,8 @@
                         <strong class="text-heading">{{ \Carbon\Carbon::parse($tracking['estimated_arrival_at'])->translatedFormat('d M Y') }}</strong>
                     @elseif ($stage === \App\Models\Shipment::STAGE_ARRIVED_AT_BORDER)
                         <span class="text-warning fw-medium">{{ __('admin.cargo_waiting_at_border') }}</span>
+                    @elseif ($stage === \App\Models\Shipment::STAGE_SORTING)
+                        <span class="text-warning fw-medium">{{ __('admin.cargo_stage_sorting') }}</span>
                     @elseif ($stage === \App\Models\Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE)
                         <span class="text-success fw-medium">{{ __('admin.cargo_stage_arrived_at_tajikistan_warehouse') }}</span>
                     @else
@@ -42,50 +44,10 @@
                 </div>
             </div>
 
-            <div class="position-relative pt-4 pb-2 px-3">
-                {{-- Track Base Line --}}
-                <div class="progress" style="height: 8px;">
-                    <div
-                        class="progress-bar {{ $isMoving ? 'progress-bar-striped progress-bar-animated' : '' }} {{ $progressPercent >= 100 ? 'bg-success' : 'bg-primary' }}"
-                        role="progressbar"
-                        style="width: {{ $progressPercent }}%;"
-                        aria-valuenow="{{ $progressPercent }}"
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                    ></div>
-                </div>
-
-                {{-- Moving Truck Badge --}}
-                <div
-                    class="position-absolute top-0 translate-middle-x"
-                    style="left: calc({{ $progressPercent }}% * 0.94 + 3%);"
-                >
-                    <span class="badge rounded-pill {{ $progressPercent >= 100 ? 'bg-success' : 'bg-primary' }} shadow-sm px-2 py-1">
-                        <i class="icon-base ti tabler-truck-delivery"></i>
-                    </span>
-                </div>
-            </div>
-
-            {{-- 3 Checkpoints --}}
-            <div class="row text-center mt-2 g-2 small">
-                @foreach ($tracking['checkpoints'] as $cp)
-                    <div class="col-4 {{ $loop->first ? 'text-start' : ($loop->last ? 'text-end' : 'text-center') }}">
-                        <div class="fw-semibold {{ $cp['reached'] ? 'text-primary' : 'text-body-secondary' }}">
-                            <i class="icon-base ti {{ $cp['reached'] ? 'tabler-circle-check-filled text-success' : 'tabler-circle' }} me-1"></i>
-                            {{ __('admin.cargo_checkpoint_'.$cp['key']) }}
-                        </div>
-                        <div class="text-body-secondary" style="font-size: 0.75rem;">
-                            @if ($cp['date'])
-                                {{ \Carbon\Carbon::parse($cp['date'])->translatedFormat('d M Y H:i') }}
-                            @elseif ($cp['eta'])
-                                {{ __('admin.cargo_eta_short') }}: {{ \Carbon\Carbon::parse($cp['eta'])->translatedFormat('d M Y') }}
-                            @else
-                                —
-                            @endif
-                        </div>
-                    </div>
-                @endforeach
-            </div>
+            @include('livewire.warehouse.partials.cargo-route-map-preview', [
+                'tracking' => $tracking,
+                'mapElementId' => 'shipment-cargo-map-' . $shipment->id,
+            ])
         </div>
 
         @if ($showTrackingForm)
@@ -96,12 +58,12 @@
                 </div>
             @endif
 
-            {{-- Quick Checkpoint Stage Actions --}}
+            {{-- Quick Checkpoint Stage Actions (7 Steps) --}}
             @if ($canConfigureTracking)
                 <div class="mb-4">
                     <div class="form-label fw-semibold mb-2">{{ __('admin.cargo_quick_checkpoints') }}</div>
                     <div class="d-flex flex-wrap gap-2">
-                        @foreach (\App\Models\Shipment::TRACKING_STAGES as $stageOption)
+                        @foreach (\App\Models\Shipment::TRACKING_STAGES as $stageIndex => $stageOption)
                             <button
                                 type="button"
                                 class="btn btn-sm {{ $stage === $stageOption ? 'btn-primary' : 'btn-outline-secondary' }}"
@@ -109,7 +71,7 @@
                                 wire:loading.attr="disabled"
                                 wire:target="applyQuickTrackingStage,saveCargoTracking"
                             >
-                                {{ __('admin.cargo_stage_'.$stageOption) }}
+                                {{ ($stageIndex + 1) . '. ' . __('admin.cargo_stage_'.$stageOption) }}
                             </button>
                         @endforeach
                     </div>
@@ -195,6 +157,30 @@
                         @disabled(! $canConfigureTracking)
                     >
                     @error('border_crossed_at') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label" for="en-route-to-dushanbe-at">{{ __('admin.actual_en_route_to_dushanbe_date') }}</label>
+                    <input
+                        id="en-route-to-dushanbe-at"
+                        type="datetime-local"
+                        class="form-control @error('en_route_to_dushanbe_at') is-invalid @enderror"
+                        wire:model="enRouteToDushanbeAt"
+                        @disabled(! $canConfigureTracking)
+                    >
+                    @error('en_route_to_dushanbe_at') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label" for="sorting-at">{{ __('admin.actual_sorting_date') }}</label>
+                    <input
+                        id="sorting-at"
+                        type="datetime-local"
+                        class="form-control @error('sorting_at') is-invalid @enderror"
+                        wire:model="sortingAt"
+                        @disabled(! $canConfigureTracking)
+                    >
+                    @error('sorting_at') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                 </div>
 
                 <div class="col-md-3">

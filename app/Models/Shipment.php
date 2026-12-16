@@ -17,6 +17,10 @@ class Shipment extends Model
 
     public const STAGE_BORDER_CROSSED = 'border_crossed';
 
+    public const STAGE_EN_ROUTE_TO_DUSHANBE = 'en_route_to_dushanbe';
+
+    public const STAGE_SORTING = 'sorting';
+
     public const STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE = 'arrived_at_tajikistan_warehouse';
 
     public const DEFAULT_CHINA_TO_BORDER_DAYS = 5;
@@ -29,6 +33,8 @@ class Shipment extends Model
         self::STAGE_DEPARTED_CHINA,
         self::STAGE_ARRIVED_AT_BORDER,
         self::STAGE_BORDER_CROSSED,
+        self::STAGE_EN_ROUTE_TO_DUSHANBE,
+        self::STAGE_SORTING,
         self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE,
     ];
 
@@ -50,6 +56,8 @@ class Shipment extends Model
         'china_departed_at',
         'border_arrived_at',
         'border_crossed_at',
+        'en_route_to_dushanbe_at',
+        'sorting_at',
         'tajikistan_arrived_at',
         'notes',
         'created_by_admin_id',
@@ -65,6 +73,8 @@ class Shipment extends Model
             'china_departed_at' => 'datetime',
             'border_arrived_at' => 'datetime',
             'border_crossed_at' => 'datetime',
+            'en_route_to_dushanbe_at' => 'datetime',
+            'sorting_at' => 'datetime',
             'tajikistan_arrived_at' => 'datetime',
             'received_in_tajikistan_at' => 'datetime',
         ];
@@ -95,7 +105,7 @@ class Shipment extends Model
         return $this->received_in_tajikistan_at !== null
             || $this->tajikistan_arrived_at !== null
             || $this->tracking_stage === self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE
-            || in_array($this->status, self::TAJIKISTAN_RECEIVED_STATUSES, true);
+            || ($this->tracking_stage !== self::STAGE_SORTING && in_array($this->status, self::TAJIKISTAN_RECEIVED_STATUSES, true));
     }
 
     public function isStatusUpdateLocked(): bool
@@ -108,6 +118,10 @@ class Shipment extends Model
         $stage = $this->tracking_stage;
         if (is_string($stage) && in_array($stage, self::TRACKING_STAGES, true)) {
             return $stage;
+        }
+
+        if ($this->status === OrderStatus::CODE_SORTING_CENTER) {
+            return self::STAGE_SORTING;
         }
 
         if ($this->isReceivedInTajikistan()) {
@@ -134,8 +148,10 @@ class Shipment extends Model
     public static function stageBadgeClass(string $stage): string
     {
         return match ($stage) {
-            self::STAGE_DEPARTED_CHINA => 'bg-label-info',
-            self::STAGE_ARRIVED_AT_BORDER => 'bg-label-warning',
+            self::STAGE_DEPARTED_CHINA,
+            self::STAGE_EN_ROUTE_TO_DUSHANBE => 'bg-label-info',
+            self::STAGE_ARRIVED_AT_BORDER,
+            self::STAGE_SORTING => 'bg-label-warning',
             self::STAGE_BORDER_CROSSED => 'bg-label-primary',
             self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => 'bg-label-success',
             default => 'bg-label-secondary',

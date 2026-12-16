@@ -207,11 +207,13 @@ class ShipmentService
                 }
             }
 
-            $isTajikistanStatus = in_array($status->code, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)
-                || $trackingStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
+            $isSorting = $trackingStage === Shipment::STAGE_SORTING || $status->code === OrderStatus::CODE_SORTING_CENTER;
+            $isTajikistanStatus = $trackingStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE
+                || (! $isSorting && in_array($status->code, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true));
+            $now = now();
             $chinaDepartedAt = $chinaDepartedAtInput !== null
                 ? Carbon::parse($chinaDepartedAtInput)
-                : ($trackingStage !== Shipment::STAGE_AT_CHINA_WAREHOUSE ? now() : null);
+                : ($trackingStage !== Shipment::STAGE_AT_CHINA_WAREHOUSE ? $now : null);
 
             $shipment = Shipment::query()->create([
                 'shipment_code' => $shipmentCode,
@@ -220,10 +222,11 @@ class ShipmentService
                 'china_to_border_days' => $chinaToBorderDays,
                 'border_to_warehouse_days' => $borderToWarehouseDays,
                 'china_departed_at' => $chinaDepartedAt,
-                'tajikistan_arrived_at' => $isTajikistanStatus ? now() : null,
+                'sorting_at' => $isSorting || $isTajikistanStatus ? $now : null,
+                'tajikistan_arrived_at' => $isTajikistanStatus ? $now : null,
                 'notes' => $notes,
                 'created_by_admin_id' => $admin->id,
-                'received_in_tajikistan_at' => $isTajikistanStatus ? now() : null,
+                'received_in_tajikistan_at' => $isTajikistanStatus ? $now : null,
                 'received_by_admin_id' => $isTajikistanStatus ? $admin->id : null,
             ]);
 
@@ -362,9 +365,14 @@ class ShipmentService
                 $updates['china_departed_at'] = $shipment->china_departed_at ?? $now;
                 $updates['border_arrived_at'] = $shipment->border_arrived_at ?? $now;
                 $updates['border_crossed_at'] = $shipment->border_crossed_at ?? $now;
-                $updates['tajikistan_arrived_at'] = $shipment->tajikistan_arrived_at ?? $now;
-                $updates['received_in_tajikistan_at'] = $shipment->received_in_tajikistan_at ?? $now;
-                $updates['received_by_admin_id'] = $shipment->received_by_admin_id ?? $admin?->id;
+                $updates['en_route_to_dushanbe_at'] = $shipment->en_route_to_dushanbe_at ?? $now;
+                $updates['sorting_at'] = $shipment->sorting_at ?? $now;
+
+                if ($inferredStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE) {
+                    $updates['tajikistan_arrived_at'] = $shipment->tajikistan_arrived_at ?? $now;
+                    $updates['received_in_tajikistan_at'] = $shipment->received_in_tajikistan_at ?? $now;
+                    $updates['received_by_admin_id'] = $shipment->received_by_admin_id ?? $admin?->id;
+                }
             }
 
             $shipment->update($updates);
@@ -429,6 +437,8 @@ class ShipmentService
             'china_departed_at' => $data['china_departed_at'] ?? null,
             'border_arrived_at' => $data['border_arrived_at'] ?? null,
             'border_crossed_at' => $data['border_crossed_at'] ?? null,
+            'en_route_to_dushanbe_at' => $data['en_route_to_dushanbe_at'] ?? null,
+            'sorting_at' => $data['sorting_at'] ?? null,
             'tajikistan_arrived_at' => $data['tajikistan_arrived_at'] ?? null,
         ], [
             'tracking_stage' => ['required', 'string', Rule::in(Shipment::TRACKING_STAGES)],
@@ -437,6 +447,8 @@ class ShipmentService
             'china_departed_at' => ['nullable', 'date'],
             'border_arrived_at' => ['nullable', 'date'],
             'border_crossed_at' => ['nullable', 'date'],
+            'en_route_to_dushanbe_at' => ['nullable', 'date'],
+            'sorting_at' => ['nullable', 'date'],
             'tajikistan_arrived_at' => ['nullable', 'date'],
         ])->validate();
 
@@ -449,6 +461,12 @@ class ShipmentService
         $borderCrossedAt = array_key_exists('border_crossed_at', $data)
             ? $parseNullableDate($data['border_crossed_at'])
             : $shipment->border_crossed_at;
+        $enRouteToDushanbeAt = array_key_exists('en_route_to_dushanbe_at', $data)
+            ? $parseNullableDate($data['en_route_to_dushanbe_at'])
+            : $shipment->en_route_to_dushanbe_at;
+        $sortingAt = array_key_exists('sorting_at', $data)
+            ? $parseNullableDate($data['sorting_at'])
+            : $shipment->sorting_at;
         $tajikistanArrivedAt = array_key_exists('tajikistan_arrived_at', $data)
             ? $parseNullableDate($data['tajikistan_arrived_at'])
             : $shipment->tajikistan_arrived_at;
@@ -466,7 +484,13 @@ class ShipmentService
         if ($targetRank >= ($stageRank[Shipment::STAGE_BORDER_CROSSED] ?? 3)) {
             $borderCrossedAt ??= $now;
         }
-        if ($targetRank >= ($stageRank[Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE] ?? 4)) {
+        if ($targetRank >= ($stageRank[Shipment::STAGE_EN_ROUTE_TO_DUSHANBE] ?? 4)) {
+            $enRouteToDushanbeAt ??= $now;
+        }
+        if ($targetRank >= ($stageRank[Shipment::STAGE_SORTING] ?? 5)) {
+            $sortingAt ??= $now;
+        }
+        if ($targetRank >= ($stageRank[Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE] ?? 6)) {
             $tajikistanArrivedAt ??= $now;
         }
 
@@ -482,6 +506,8 @@ class ShipmentService
             $chinaDepartedAt,
             $borderArrivedAt,
             $borderCrossedAt,
+            $enRouteToDushanbeAt,
+            $sortingAt,
             $tajikistanArrivedAt,
             $targetStatus
         ): Shipment {
@@ -495,6 +521,8 @@ class ShipmentService
                 'china_departed_at' => $chinaDepartedAt,
                 'border_arrived_at' => $borderArrivedAt,
                 'border_crossed_at' => $borderCrossedAt,
+                'en_route_to_dushanbe_at' => $enRouteToDushanbeAt,
+                'sorting_at' => $sortingAt,
                 'tajikistan_arrived_at' => $isArrivedTj ? $tajikistanArrivedAt : null,
                 'received_in_tajikistan_at' => $isArrivedTj
                     ? ($shipment->received_in_tajikistan_at ?? $tajikistanArrivedAt)
@@ -557,6 +585,8 @@ class ShipmentService
                 'china_departed_at' => $shipment->china_departed_at ?? $now,
                 'border_arrived_at' => $shipment->border_arrived_at ?? $now,
                 'border_crossed_at' => $shipment->border_crossed_at ?? $now,
+                'en_route_to_dushanbe_at' => $shipment->en_route_to_dushanbe_at ?? $now,
+                'sorting_at' => $shipment->sorting_at ?? $now,
                 'tajikistan_arrived_at' => $shipment->tajikistan_arrived_at ?? $now,
                 'received_in_tajikistan_at' => $now,
                 'received_by_admin_id' => $admin->id,
@@ -584,12 +614,20 @@ class ShipmentService
 
     protected function inferStageFromStatus(string $statusCode, ?string $currentStage = null): string
     {
+        if ($statusCode === OrderStatus::CODE_SORTING_CENTER) {
+            return Shipment::STAGE_SORTING;
+        }
+
         if (in_array($statusCode, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)) {
             return Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
         }
 
         if ($statusCode === OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN) {
-            if (in_array($currentStage, [Shipment::STAGE_ARRIVED_AT_BORDER, Shipment::STAGE_BORDER_CROSSED], true)) {
+            if (in_array($currentStage, [
+                Shipment::STAGE_ARRIVED_AT_BORDER,
+                Shipment::STAGE_BORDER_CROSSED,
+                Shipment::STAGE_EN_ROUTE_TO_DUSHANBE,
+            ], true)) {
                 return $currentStage;
             }
 
@@ -605,8 +643,15 @@ class ShipmentService
             Shipment::STAGE_AT_CHINA_WAREHOUSE => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
             Shipment::STAGE_DEPARTED_CHINA,
             Shipment::STAGE_ARRIVED_AT_BORDER,
-            Shipment::STAGE_BORDER_CROSSED => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
-            Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => in_array($currentOrderStatus, Shipment::TAJIKISTAN_RECEIVED_STATUSES, true)
+            Shipment::STAGE_BORDER_CROSSED,
+            Shipment::STAGE_EN_ROUTE_TO_DUSHANBE => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
+            Shipment::STAGE_SORTING => OrderStatus::CODE_SORTING_CENTER,
+            Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => in_array($currentOrderStatus, [
+                OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN,
+                OrderStatus::CODE_SENT_TO_SELECTED_WAREHOUSE,
+                OrderStatus::CODE_READY_FOR_PICKUP,
+                OrderStatus::CODE_DELIVERED_TO_CUSTOMER,
+            ], true)
                 ? $currentOrderStatus
                 : OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN,
             default => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,

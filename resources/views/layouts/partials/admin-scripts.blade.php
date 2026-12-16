@@ -90,3 +90,126 @@
         }
     }
 </script>
+<script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+></script>
+<script>
+    window.__cargoMapInstances = window.__cargoMapInstances || {};
+
+    window.initOrUpdateCargoRouteMap = function (elId, tracking) {
+        if (!tracking || !tracking.route || !window.L) {
+            return;
+        }
+        const container = document.getElementById(elId);
+        if (!container) {
+            return;
+        }
+
+        const route = tracking.route;
+        const poly = Array.isArray(route.polyline) ? route.polyline : [];
+        if (poly.length < 2) {
+            return;
+        }
+
+        let state = window.__cargoMapInstances[elId];
+        if (!state || state.container !== container) {
+            if (state && state.map) {
+                try { state.map.remove(); } catch (e) {}
+            }
+            const map = window.L.map(container, {
+                zoomControl: true,
+                attributionControl: false,
+                scrollWheelZoom: false,
+            });
+            window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                maxZoom: 18,
+            }).addTo(map);
+            state = {
+                container: container,
+                map: map,
+                layerGroup: window.L.layerGroup().addTo(map),
+                fitted: false,
+            };
+            window.__cargoMapInstances[elId] = state;
+        }
+
+        state.layerGroup.clearLayers();
+
+        const fullLatLngs = poly.map(pt => [pt.lat, pt.lng]);
+        window.L.polyline(fullLatLngs, {
+            color: '#94a3b8',
+            weight: 4,
+            opacity: 0.7,
+            dashArray: '6, 8',
+        }).addTo(state.layerGroup);
+
+        const progress = Math.max(0, Math.min(1, Number(tracking.progress || 0)));
+        const activeLatLngs = [];
+        for (let i = 0; i < poly.length; i++) {
+            const pt = poly[i];
+            if (pt.t <= progress) {
+                activeLatLngs.push([pt.lat, pt.lng]);
+            } else {
+                if (activeLatLngs.length > 0 && route.truck) {
+                    activeLatLngs.push([route.truck.lat, route.truck.lng]);
+                }
+                break;
+            }
+        }
+        if (progress >= 1.0 && activeLatLngs.length < fullLatLngs.length) {
+            activeLatLngs.splice(0, activeLatLngs.length, ...fullLatLngs);
+        }
+
+        if (activeLatLngs.length >= 2) {
+            window.L.polyline(activeLatLngs, {
+                color: progress >= 1 ? '#28c76f' : '#0d6efd',
+                weight: 5,
+                opacity: 0.95,
+            }).addTo(state.layerGroup);
+        }
+
+        const pins = Array.isArray(route.pins) ? route.pins : [];
+        pins.forEach(pin => {
+            const reached = progress + 0.0001 >= Number(pin.t || 0);
+            const marker = window.L.circleMarker([pin.lat, pin.lng], {
+                radius: 6,
+                color: '#ffffff',
+                weight: 2,
+                fillColor: reached ? '#28c76f' : '#64748b',
+                fillOpacity: 1,
+            }).addTo(state.layerGroup);
+            if (pin.label) {
+                marker.bindTooltip(pin.label, { direction: 'top' });
+            }
+        });
+
+        if (route.truck) {
+            const stage = tracking.tracking_stage || '';
+            const badgeClass = progress >= 1
+                ? 'is-arrived'
+                : (stage === 'arrived_at_border' || stage === 'sorting' ? 'is-paused' : '');
+            const truckHtml = `<div class="cargo-truck-badge ${badgeClass}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 17h14v-5H5z"/><path d="M5 12l2-5h7l2 5"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="17.5" r="2.5"/>
+                </svg>
+            </div>`;
+            const truckIcon = window.L.divIcon({
+                className: 'cargo-truck-marker-wrap',
+                html: truckHtml,
+                iconSize: [34, 34],
+                iconAnchor: [17, 17],
+            });
+            window.L.marker([route.truck.lat, route.truck.lng], {
+                icon: truckIcon,
+                zIndexOffset: 500,
+            }).addTo(state.layerGroup);
+        }
+
+        if (!state.fitted) {
+            state.map.fitBounds(window.L.latLngBounds(fullLatLngs), { padding: [24, 24] });
+            state.fitted = true;
+        }
+        setTimeout(() => state.map.invalidateSize(), 60);
+    };
+</script>

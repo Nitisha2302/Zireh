@@ -23,6 +23,10 @@ trait ManagesShipmentCargoTracking
 
     public string $borderCrossedAt = '';
 
+    public string $enRouteToDushanbeAt = '';
+
+    public string $sortingAt = '';
+
     public string $tajikistanArrivedAt = '';
 
     abstract protected function trackingShipment(): Shipment;
@@ -53,12 +57,24 @@ trait ManagesShipmentCargoTracking
         $this->chinaDepartedAt = $shipment->china_departed_at?->format('Y-m-d\TH:i') ?? '';
         $this->borderArrivedAt = $shipment->border_arrived_at?->format('Y-m-d\TH:i') ?? '';
         $this->borderCrossedAt = $shipment->border_crossed_at?->format('Y-m-d\TH:i') ?? '';
+        $this->enRouteToDushanbeAt = $shipment->en_route_to_dushanbe_at?->format('Y-m-d\TH:i') ?? '';
+        $this->sortingAt = $shipment->sorting_at?->format('Y-m-d\TH:i') ?? '';
         $this->tajikistanArrivedAt = ($shipment->tajikistan_arrived_at ?? $shipment->received_in_tajikistan_at)?->format('Y-m-d\TH:i') ?? '';
     }
 
     public function saveCargoTracking(ShipmentService $shipmentService): void
     {
-        $this->resetErrorBag(['trackingStage', 'china_to_border_days', 'border_to_warehouse_days', 'china_departed_at', 'border_arrived_at', 'border_crossed_at', 'tajikistan_arrived_at']);
+        $this->resetErrorBag([
+            'trackingStage',
+            'china_to_border_days',
+            'border_to_warehouse_days',
+            'china_departed_at',
+            'border_arrived_at',
+            'border_crossed_at',
+            'en_route_to_dushanbe_at',
+            'sorting_at',
+            'tajikistan_arrived_at',
+        ]);
 
         /** @var Admin $admin */
         $admin = Auth::guard('admin')->user();
@@ -73,6 +89,8 @@ trait ManagesShipmentCargoTracking
                     'china_departed_at' => $this->chinaDepartedAt !== '' ? $this->chinaDepartedAt : null,
                     'border_arrived_at' => $this->borderArrivedAt !== '' ? $this->borderArrivedAt : null,
                     'border_crossed_at' => $this->borderCrossedAt !== '' ? $this->borderCrossedAt : null,
+                    'en_route_to_dushanbe_at' => $this->enRouteToDushanbeAt !== '' ? $this->enRouteToDushanbeAt : null,
+                    'sorting_at' => $this->sortingAt !== '' ? $this->sortingAt : null,
                     'tajikistan_arrived_at' => $this->tajikistanArrivedAt !== '' ? $this->tajikistanArrivedAt : null,
                 ],
                 $admin,
@@ -86,6 +104,7 @@ trait ManagesShipmentCargoTracking
 
         $this->reloadTrackingShipment($updated);
         $this->syncTrackingFieldsFromShipment();
+        $this->dispatch('cargo-tracking-updated', tracking: $this->cargoTrackingPreview());
 
         flash()->success(__('admin.cargo_tracking_updated'));
     }
@@ -94,8 +113,7 @@ trait ManagesShipmentCargoTracking
     {
         $this->trackingStage = $stage;
 
-        // Clear timestamps of future stages if manually rolling back in Admin Panel,
-        // while keeping earlier actual dates intact and auto-populating the chosen checkpoint inside service.
+        // Clear timestamps of future stages only if needed; auto-populate the chosen checkpoint when blank.
         $nowFormatted = now()->format('Y-m-d\TH:i');
         if ($stage === Shipment::STAGE_DEPARTED_CHINA && $this->chinaDepartedAt === '') {
             $this->chinaDepartedAt = $nowFormatted;
@@ -103,6 +121,10 @@ trait ManagesShipmentCargoTracking
             $this->borderArrivedAt = $nowFormatted;
         } elseif ($stage === Shipment::STAGE_BORDER_CROSSED && $this->borderCrossedAt === '') {
             $this->borderCrossedAt = $nowFormatted;
+        } elseif ($stage === Shipment::STAGE_EN_ROUTE_TO_DUSHANBE && $this->enRouteToDushanbeAt === '') {
+            $this->enRouteToDushanbeAt = $nowFormatted;
+        } elseif ($stage === Shipment::STAGE_SORTING && $this->sortingAt === '') {
+            $this->sortingAt = $nowFormatted;
         } elseif ($stage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE && $this->tajikistanArrivedAt === '') {
             $this->tajikistanArrivedAt = $nowFormatted;
         }

@@ -35,6 +35,10 @@ class ElimWarehouseSettingsPage extends Component
 
     public string $town = '';
 
+    public string $latitude = '';
+
+    public string $longitude = '';
+
     public bool $is_default = true;
 
     public bool $is_active = true;
@@ -62,6 +66,8 @@ class ElimWarehouseSettingsPage extends Component
         $this->area = (string) ($defaults['area'] ?? '');
         $this->town = (string) ($defaults['town'] ?? '');
         $this->address = (string) ($defaults['address'] ?? '');
+        $this->latitude = $prefillDefault ? (string) ChinaWarehouse::DEFAULT_LATITUDE : '';
+        $this->longitude = $prefillDefault ? (string) ChinaWarehouse::DEFAULT_LONGITUDE : '';
         $this->is_default = ChinaWarehouse::query()->count() === 0;
         $this->is_active = true;
     }
@@ -81,6 +87,8 @@ class ElimWarehouseSettingsPage extends Component
         $this->area = $warehouse->area;
         $this->town = (string) ($warehouse->town ?? '');
         $this->address = $warehouse->address;
+        $this->latitude = $warehouse->latitude !== null ? (string) $warehouse->latitude : '';
+        $this->longitude = $warehouse->longitude !== null ? (string) $warehouse->longitude : '';
         $this->is_default = (bool) $warehouse->is_default;
         $this->is_active = (bool) $warehouse->is_active;
     }
@@ -104,6 +112,8 @@ class ElimWarehouseSettingsPage extends Component
             'city' => ['required', 'string', 'max:120'],
             'area' => ['required', 'string', 'max:120'],
             'town' => ['nullable', 'string', 'max:120'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'is_default' => ['boolean'],
             'is_active' => ['boolean'],
         ]);
@@ -122,6 +132,8 @@ class ElimWarehouseSettingsPage extends Component
                 'area' => trim($this->area),
                 'town' => trim($this->town) !== '' ? trim($this->town) : null,
                 'address' => trim($this->address),
+                'latitude' => trim($this->latitude) !== '' ? round((float) $this->latitude, 7) : null,
+                'longitude' => trim($this->longitude) !== '' ? round((float) $this->longitude, 7) : null,
                 'is_default' => $makeDefault,
                 'is_active' => $isActive,
             ];

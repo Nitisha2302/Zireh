@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\DB;
 
 class ChinaWarehouse extends Model
 {
+    public const DEFAULT_LATITUDE = 29.3069;
+
+    public const DEFAULT_LONGITUDE = 120.0750;
+
     protected $fillable = [
         'label',
         'name',
@@ -19,6 +23,8 @@ class ChinaWarehouse extends Model
         'area',
         'town',
         'address',
+        'latitude',
+        'longitude',
         'is_default',
         'is_active',
     ];
@@ -26,8 +32,21 @@ class ChinaWarehouse extends Model
     protected function casts(): array
     {
         return [
+            'latitude' => 'decimal:7',
+            'longitude' => 'decimal:7',
             'is_default' => 'boolean',
             'is_active' => 'boolean',
+        ];
+    }
+
+    /**
+     * @return array{lat: float, lng: float}
+     */
+    public function coordinates(): array
+    {
+        return [
+            'lat' => $this->latitude !== null ? (float) $this->latitude : self::DEFAULT_LATITUDE,
+            'lng' => $this->longitude !== null ? (float) $this->longitude : self::DEFAULT_LONGITUDE,
         ];
     }
 

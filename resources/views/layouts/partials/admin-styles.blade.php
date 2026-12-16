@@ -57,6 +57,43 @@
 
 <!--? Template customizer: To hide customizer set displayCustomizer value false in config.js.  -->
 {{-- <script src="{{ asset('assets/vendor/js/template-customizer.js') }}"></script> --}}
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+/>
+<style>
+    .cargo-route-map-canvas {
+        height: 250px;
+        width: 100%;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #dcebf7;
+        z-index: 1;
+    }
+    .cargo-truck-marker-wrap {
+        background: transparent !important;
+        border: none !important;
+    }
+    .cargo-truck-badge {
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        background: #0d6efd;
+        color: #fff;
+        border: 2.5px solid #fff;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .cargo-truck-badge.is-arrived {
+        background: #28c76f;
+    }
+    .cargo-truck-badge.is-paused {
+        background: #ff9f43;
+    }
+</style>
 
 <!--? Config:  Mandatory theme config file contain global vars & default theme options, Set your preferred theme option in this file.  -->
 

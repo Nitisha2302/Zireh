@@ -32,26 +32,15 @@
                             {{ __('admin.cargo_estimated_arrival') }}: <strong>{{ \Carbon\Carbon::parse($cargoTracking['estimated_arrival_at'])->translatedFormat('d M Y') }}</strong>
                         @elseif ($ctStage === \App\Models\Shipment::STAGE_ARRIVED_AT_BORDER)
                             <span class="text-warning">{{ __('admin.cargo_waiting_at_border') }}</span>
+                        @elseif ($ctStage === \App\Models\Shipment::STAGE_SORTING)
+                            <span class="text-warning">{{ __('admin.cargo_stage_sorting') }}</span>
                         @endif
                     </div>
                 </div>
-                <div class="position-relative pt-4 pb-1 px-2">
-                    <div class="progress" style="height: 7px;">
-                        <div class="progress-bar {{ $ctMoving ? 'progress-bar-striped progress-bar-animated' : '' }} {{ $ctPercent >= 100 ? 'bg-success' : 'bg-primary' }}" style="width: {{ $ctPercent }}%;"></div>
-                    </div>
-                    <div class="position-absolute top-0 translate-middle-x" style="left: calc({{ $ctPercent }}% * 0.94 + 3%);">
-                        <span class="badge rounded-pill {{ $ctPercent >= 100 ? 'bg-success' : 'bg-primary' }} px-2 py-1">
-                            <i class="icon-base ti tabler-truck-delivery"></i>
-                        </span>
-                    </div>
-                </div>
-                <div class="row mt-1 small">
-                    @foreach ($cargoTracking['checkpoints'] as $cp)
-                        <div class="col-4 {{ $loop->first ? 'text-start' : ($loop->last ? 'text-end' : 'text-center') }} {{ $cp['reached'] ? 'text-primary fw-medium' : 'text-body-secondary' }}">
-                            {{ __('admin.cargo_checkpoint_'.$cp['key']) }}
-                        </div>
-                    @endforeach
-                </div>
+                @include('livewire.warehouse.partials.cargo-route-map-preview', [
+                    'tracking' => $cargoTracking,
+                    'mapElementId' => 'order-cargo-map-' . $order->id,
+                ])
             </div>
         </div>
     @endif
