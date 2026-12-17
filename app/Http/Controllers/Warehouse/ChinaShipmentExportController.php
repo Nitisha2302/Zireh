@@ -7,7 +7,7 @@ use App\Models\Admin;
 use App\Models\CustomerOrder;
 use App\Models\Shipment;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -16,7 +16,7 @@ class ChinaShipmentExportController extends Controller
     public function __invoke(Shipment $shipment, ShipmentService $shipmentService): StreamedResponse
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $shipmentService->ensureChinaShipmentAccessible($admin, $shipment);
 
         $shipment->load([

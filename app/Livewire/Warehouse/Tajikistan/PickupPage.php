@@ -5,7 +5,8 @@ namespace App\Livewire\Warehouse\Tajikistan;
 use App\Models\Admin;
 use App\Models\CustomerOrder;
 use App\Services\Order\OrderPickupService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -41,9 +42,9 @@ class PickupPage extends Component
 
         try {
             /** @var Admin $admin */
-            $admin = Auth::guard('admin')->user();
+            $admin = PanelAuth::tajikistanUser();
             $this->order = $pickupService->findByPickupToken($this->pickupToken, $admin);
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             $this->order = null;
             $this->setErrorBag($exception->validator->getMessageBag());
         }
@@ -57,10 +58,10 @@ class PickupPage extends Component
 
         try {
             /** @var Admin $admin */
-            $admin = Auth::guard('admin')->user();
+            $admin = PanelAuth::tajikistanUser();
             $this->order = $pickupService->markPaymentReceived($this->order, $admin);
             flash()->success(__('admin.pickup_payment_marked_paid'));
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
         }
     }
@@ -73,10 +74,10 @@ class PickupPage extends Component
 
         try {
             /** @var Admin $admin */
-            $admin = Auth::guard('admin')->user();
+            $admin = PanelAuth::tajikistanUser();
             $this->order = $pickupService->deliver($this->order, $admin);
             flash()->success(__('admin.pickup_delivered'));
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             $this->setErrorBag($exception->validator->getMessageBag());
         }
     }

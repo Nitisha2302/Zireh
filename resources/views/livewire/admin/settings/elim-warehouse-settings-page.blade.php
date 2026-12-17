@@ -4,11 +4,21 @@
             <h4 class="mb-1">China Warehouses (Elim Receiver Address)</h4>
             <p class="mb-0 text-body-secondary">Manage China warehouse addresses. The <strong>Default</strong> warehouse is automatically used as <code>receiver_address</code> whenever a user previews or places an Elim order.</p>
         </div>
-        @if (! $showForm)
-            <button type="button" class="btn btn-primary" wire:click="openCreateForm">
-                <i class="icon-base ti tabler-plus me-1"></i> Add China Warehouse
-            </button>
-        @endif
+        <div class="d-flex flex-wrap gap-2">
+            @if ($hasChinaLoginAccount ?? false)
+                <form method="POST" action="{{ route('admin.settings.china-warehouse.login-as') }}" target="_blank" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-success">
+                        <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_china_warehouse') }}
+                    </button>
+                </form>
+            @endif
+            @if (! $showForm)
+                <button type="button" class="btn btn-primary" wire:click="openCreateForm">
+                    <i class="icon-base ti tabler-plus me-1"></i> Add China Warehouse
+                </button>
+            @endif
+        </div>
     </div>
 
     {{-- Add / Edit China Warehouse Form --}}
@@ -68,15 +78,17 @@
                             <input type="text" class="form-control @error('address') is-invalid @enderror" wire:model="address" placeholder="e.g. 群英路4号多乐玩具厂内3号楼1楼">
                             @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Latitude (Map Origin)</label>
-                            <input type="number" step="0.0000001" class="form-control @error('latitude') is-invalid @enderror" wire:model="latitude" placeholder="e.g. 29.3069">
-                            @error('latitude') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Longitude (Map Origin)</label>
-                            <input type="number" step="0.0000001" class="form-control @error('longitude') is-invalid @enderror" wire:model="longitude" placeholder="e.g. 120.0750">
-                            @error('longitude') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                        <div class="col-12">
+                            <div class="border rounded p-3 bg-lighter">
+                                <h6 class="fw-semibold mb-1">{{ __('admin.gps_coordinates') }}</h6>
+                                <p class="text-body-secondary small mb-3">{{ __('admin.warehouse_location_hint') }}</p>
+                                @include('livewire.admin.warehouse.partials.coordinate-picker', [
+                                    'mapId' => 'china-warehouse-picker-' . ($editingId ?? 'create'),
+                                    'defaultLat' => \App\Models\ChinaWarehouse::DEFAULT_LATITUDE,
+                                    'defaultLng' => \App\Models\ChinaWarehouse::DEFAULT_LONGITUDE,
+                                    'defaultLabel' => 'Yiwu',
+                                ])
+                            </div>
                         </div>
                         <div class="col-md-6">
                             <div class="form-check form-switch mt-2">
@@ -136,7 +148,16 @@
                                 <div class="text-body-secondary">{{ $wh->mobile }} / {{ $wh->phone }}</div>
                             </td>
                             <td class="small" style="max-width: 360px;">
-                                {{ $wh->fullAddress() }}
+                                <div>{{ $wh->fullAddress() }}</div>
+                                @if ($wh->latitude !== null && $wh->longitude !== null)
+                                    <span class="badge bg-label-info mt-1 font-monospace" style="font-size: 0.72rem;">
+                                        <i class="icon-base ti tabler-map-pin me-1"></i>{{ number_format((float) $wh->latitude, 4) }}, {{ number_format((float) $wh->longitude, 4) }}
+                                    </span>
+                                @else
+                                    <span class="badge bg-label-secondary mt-1" style="font-size: 0.72rem;">
+                                        {{ __('admin.no_coordinates_set') }}
+                                    </span>
+                                @endif
                             </td>
                             <td>
                                 @if ($wh->is_active)

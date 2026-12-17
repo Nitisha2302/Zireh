@@ -3,9 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\Admin;
+use App\Support\Auth\PanelAuth;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureAdminRole
@@ -15,8 +15,15 @@ class EnsureAdminRole
      */
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        /** @var Admin|null $admin */
-        $admin = Auth::guard('admin')->user();
+        $guard = PanelAuth::guardForRequest($request);
+        $admin = PanelAuth::userForGuard($guard);
+
+        if (! $admin instanceof Admin && $guard !== PanelAuth::GUARD_ADMIN) {
+            $fallback = auth(PanelAuth::GUARD_ADMIN)->user();
+            if ($fallback instanceof Admin) {
+                $admin = $fallback;
+            }
+        }
 
         if (! $admin instanceof Admin) {
             return redirect()->guest(route($this->loginRouteFor($request)));

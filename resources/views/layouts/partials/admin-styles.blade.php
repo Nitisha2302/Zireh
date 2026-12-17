@@ -93,6 +93,14 @@
     .cargo-truck-badge.is-paused {
         background: #ff9f43;
     }
+    .warehouse-picker-map-canvas {
+        height: 240px;
+        width: 100%;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #e2e8f0;
+        z-index: 1;
+    }
 </style>
 
 <!--? Config:  Mandatory theme config file contain global vars & default theme options, Set your preferred theme option in this file.  -->

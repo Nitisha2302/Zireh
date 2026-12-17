@@ -9,6 +9,14 @@
             </p>
         </div>
         <div class="d-flex gap-2">
+            @if ($warehouse->isActive() && ($hasLoginAccount ?? false))
+                <form method="POST" action="{{ route('admin.warehouses.login-as', $warehouse) }}" target="_blank" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-success">
+                        <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_warehouse') }}
+                    </button>
+                </form>
+            @endif
             <a href="{{ route('admin.warehouses.index') }}" class="btn btn-label-secondary">{{ __('admin.back_to_list') }}</a>
             <a href="{{ route('admin.warehouses.edit', $warehouse) }}" class="btn btn-primary">{{ __('admin.edit') }}</a>
         </div>
@@ -68,6 +76,18 @@
                             <p class="text-body-secondary mb-1">{{ __('admin.longitude') }}</p>
                             <p class="mb-0">{{ $warehouse->longitude ?: '—' }}</p>
                         </div>
+                        @if ($warehouse->latitude !== null && $warehouse->longitude !== null)
+                            <div class="col-12 mt-3">
+                                @include('livewire.admin.warehouse.partials.coordinate-picker', [
+                                    'mapId' => 'tj-warehouse-show-' . $warehouse->id,
+                                    'readonly' => true,
+                                    'currentLat' => (float) $warehouse->latitude,
+                                    'currentLng' => (float) $warehouse->longitude,
+                                    'defaultLat' => 38.5598,
+                                    'defaultLng' => 68.7870,
+                                ])
+                            </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -105,6 +125,14 @@
                     <p class="text-body-secondary small mb-2">{{ __('admin.tajikistan_warehouse_login_url_hint') }}</p>
                     <code class="d-block small mb-3 text-break">{{ $tajikistanLoginUrl }}</code>
                     <div class="d-grid gap-2">
+                        @if ($warehouse->isActive() && ($hasLoginAccount ?? false))
+                            <form method="POST" action="{{ route('admin.warehouses.login-as', $warehouse) }}" target="_blank" class="d-grid">
+                                @csrf
+                                <button type="submit" class="btn btn-success">
+                                    <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_warehouse') }}
+                                </button>
+                            </form>
+                        @endif
                         <button
                             type="button"
                             class="btn btn-label-primary"

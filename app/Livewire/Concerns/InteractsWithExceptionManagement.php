@@ -5,7 +5,7 @@ namespace App\Livewire\Concerns;
 use App\Models\Admin;
 use App\Models\OrderException;
 use App\Services\Warehouse\OrderExceptionService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\WithPagination;
 
@@ -65,7 +65,7 @@ trait InteractsWithExceptionManagement
         ]);
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         $exceptionService->reportException([
             'type' => $this->newType,
@@ -88,7 +88,7 @@ trait InteractsWithExceptionManagement
     public function startReview(int $exceptionId, OrderExceptionService $exceptionService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
         $exception = $exceptionService->findForPanel($admin, $this->exceptionPanelName(), $exceptionId);
 
         $this->editingExceptionId = $exception->id;
@@ -114,7 +114,7 @@ trait InteractsWithExceptionManagement
         }
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         $exception = $exceptionService->findForPanel($admin, $this->exceptionPanelName(), $this->editingExceptionId);
 

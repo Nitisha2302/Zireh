@@ -8,7 +8,7 @@ use App\Models\CustomerOrder;
 use App\Models\Shipment;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -27,7 +27,7 @@ class ShipmentDetailPage extends Component
     public function mount(Shipment $shipment, ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $shipmentService->ensureChinaShipmentAccessible($admin, $shipment);
 
         $this->reloadTrackingShipment($shipment);
@@ -55,7 +55,7 @@ class ShipmentDetailPage extends Component
     public function updateStatus(ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $shipmentService->ensureChinaShipmentAccessible($admin, $this->shipment);
 
         $this->validate([
@@ -78,7 +78,7 @@ class ShipmentDetailPage extends Component
     public function addOrderToShipment(ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $shipmentService->ensureChinaShipmentAccessible($admin, $this->shipment);
 
         if ($this->orderToAdd === '') {
@@ -108,7 +108,7 @@ class ShipmentDetailPage extends Component
     public function removeOrderFromShipment(int $orderId, ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $shipmentService->ensureChinaShipmentAccessible($admin, $this->shipment);
 
         $order = CustomerOrder::query()->findOrFail($orderId);

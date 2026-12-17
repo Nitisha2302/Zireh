@@ -29,14 +29,24 @@
                     <div class="col-12">
                         <p class="text-body-secondary small mb-0">{{ __('admin.china_warehouse_login_url_hint', ['url' => url('/china/login')]) }}</p>
                     </div>
-                    <div class="col-12">
+                    <div class="col-12 d-flex flex-wrap gap-2">
                         <button type="submit" class="btn btn-primary" wire:loading.attr="disabled">
                             <span wire:loading.remove>{{ __('admin.save') }}</span>
                             <span wire:loading>{{ __('admin.saving') }}...</span>
                         </button>
+                        @if ($hasChinaLoginAccount ?? false)
+                            <a href="javascript:void(0)" onclick="document.getElementById('china-login-as-form').submit()" class="btn btn-success">
+                                <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_china_warehouse') }}
+                            </a>
+                        @endif
                     </div>
                 </div>
             </form>
+            @if ($hasChinaLoginAccount ?? false)
+                <form id="china-login-as-form" method="POST" action="{{ route('admin.settings.china-warehouse.login-as') }}" target="_blank" class="d-none">
+                    @csrf
+                </form>
+            @endif
         </div>
     </div>
 </div>

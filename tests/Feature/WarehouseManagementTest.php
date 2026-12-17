@@ -248,3 +248,51 @@ it('updates working hours and shows them on the details page', function () {
         ->assertSee(__('admin.break'))
         ->assertSee(__('admin.weekday_7').': '.__('admin.closed'));
 });
+
+it('creates, validates, updates, and renders latitude and longitude for tajikistan warehouses', function () {
+    $admin = makeWarehouseAdmin();
+    $this->actingAs($admin, 'admin');
+
+    // Half-filled or out-of-range coordinates fail validation
+    Livewire::test(WarehouseCreatePage::class)
+        ->set(validWarehousePayload())
+        ->set('latitude', '95.1234')
+        ->set('longitude', '')
+        ->call('save')
+        ->assertHasErrors(['latitude', 'longitude']);
+
+    // Valid GPS coordinates persist cleanly on create
+    Livewire::test(WarehouseCreatePage::class)
+        ->set(validWarehousePayload())
+        ->set('latitude', '40.2826')
+        ->set('longitude', '69.6221')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('admin.warehouses.index'));
+
+    $warehouse = Warehouse::query()->firstOrFail();
+    expect((float) $warehouse->latitude)->toBe(40.2826)
+        ->and((float) $warehouse->longitude)->toBe(69.6221);
+
+    // Coordinates are editable on WarehouseEditPage
+    Livewire::test(WarehouseEditPage::class, ['warehouse' => $warehouse])
+        ->set('latitude', '37.8260')
+        ->set('longitude', '68.7802')
+        ->call('update')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('admin.warehouses.show', $warehouse));
+
+    expect((float) $warehouse->fresh()->latitude)->toBe(37.826)
+        ->and((float) $warehouse->fresh()->longitude)->toBe(68.7802);
+
+    $this->actingAs($admin, 'admin')
+        ->get(route('admin.warehouses.index'))
+        ->assertOk()
+        ->assertSee('37.8260, 68.7802');
+
+    $this->actingAs($admin, 'admin')
+        ->get(route('admin.warehouses.show', $warehouse))
+        ->assertOk()
+        ->assertSee('37.8260000')
+        ->assertSee('68.7802000');
+});

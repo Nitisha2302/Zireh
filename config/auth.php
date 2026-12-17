@@ -47,6 +47,14 @@ return [
             'driver' => 'session',
             'provider' => 'admins',
         ],
+        'china_warehouse' => [
+            'driver' => 'session',
+            'provider' => 'admins',
+        ],
+        'tajikistan_warehouse' => [
+            'driver' => 'session',
+            'provider' => 'admins',
+        ],
     ],
 
     /*

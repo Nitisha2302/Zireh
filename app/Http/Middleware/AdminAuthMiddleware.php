@@ -2,10 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Admin;
 use App\Models\LoginLog;
+use App\Support\Auth\PanelAuth;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminAuthMiddleware
@@ -17,26 +18,41 @@ class AdminAuthMiddleware
      */
     public function handle(Request $request, Closure $next, $guard = null)
     {
-        if (! Auth::guard($guard)->check()) {
+        $resolvedGuard = is_string($guard) && $guard !== '' ? $guard : PanelAuth::GUARD_ADMIN;
+        $isPanelGuard = in_array($resolvedGuard, [
+            PanelAuth::GUARD_ADMIN,
+            PanelAuth::GUARD_CHINA,
+            PanelAuth::GUARD_TAJIKISTAN,
+        ], true);
+
+        $authorizedPanelUser = $isPanelGuard
+            ? PanelAuth::userForGuard($resolvedGuard)
+            : auth($resolvedGuard)->user();
+
+        $panelUser = $authorizedPanelUser;
+        if (! $panelUser && $isPanelGuard && $resolvedGuard !== PanelAuth::GUARD_ADMIN) {
+            // Preserve 403 role-enforcement behavior when an active `admin` guard session hits another panel directly.
+            $panelUser = auth(PanelAuth::GUARD_ADMIN)->user();
+        }
+
+        if (! $panelUser) {
             if ($request->expectsJson()) {
                 return response()->json(['error' => 'Unauthenticated.'], 401);
             }
-            if ($guard === 'admin') {
-                $loginRoute = 'login';
 
-                if ($request->routeIs('china.*')) {
-                    $loginRoute = 'china.login';
-                } elseif ($request->routeIs('tajikistan.*')) {
-                    $loginRoute = 'tajikistan.login';
-                }
+            if ($isPanelGuard) {
+                $loginRoute = match (true) {
+                    $resolvedGuard === PanelAuth::GUARD_CHINA || $request->routeIs('china.*') => 'china.login',
+                    $resolvedGuard === PanelAuth::GUARD_TAJIKISTAN || $request->routeIs('tajikistan.*') => 'tajikistan.login',
+                    default => 'login',
+                };
 
                 return redirect()->guest(route($loginRoute));
             }
-
         }
-        // dd(auth());
-        if ($guard === 'admin' && Auth::guard('admin')->check()) {
-            LoginLog::touchCurrentSession(Auth::guard('admin')->user(), 'admin', $request);
+
+        if ($isPanelGuard && $authorizedPanelUser instanceof Admin) {
+            LoginLog::touchCurrentSession($authorizedPanelUser, $resolvedGuard, $request);
         }
 
         return $next($request);

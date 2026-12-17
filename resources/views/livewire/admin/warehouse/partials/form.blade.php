@@ -28,6 +28,21 @@
 
         <div class="card mb-4">
             <div class="card-header">
+                <h5 class="mb-1">{{ __('admin.gps_coordinates') }}</h5>
+                <small class="text-body-secondary">{{ __('admin.warehouse_location_hint') }}</small>
+            </div>
+            <div class="card-body">
+                @include('livewire.admin.warehouse.partials.coordinate-picker', [
+                    'mapId' => 'tj-warehouse-picker-' . (($isEdit ?? false) && isset($warehouse) ? $warehouse->id : 'create'),
+                    'defaultLat' => 38.5598,
+                    'defaultLng' => 68.7870,
+                    'defaultLabel' => 'Dushanbe',
+                ])
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">
                 <h5 class="mb-1">{{ __('admin.warehouse_panel_login') }}</h5>
                 <small class="text-body-secondary">{{ __('admin.warehouse_panel_login_hint') }}</small>
             </div>

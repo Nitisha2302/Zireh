@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin\Warehouse;
 
+use App\Livewire\Admin\Warehouse\Concerns\ManagesWarehouseLocation;
 use App\Livewire\Admin\Warehouse\Concerns\ManagesWarehouseWorkingHours;
 use App\Models\Warehouse;
 use App\Services\Admin\WarehouseLoginAccountService;
@@ -14,6 +15,7 @@ use Livewire\Component;
 #[Layout('layouts::admin', ['title' => 'Edit Warehouse'])]
 class WarehouseEditPage extends Component
 {
+    use ManagesWarehouseLocation;
     use ManagesWarehouseWorkingHours;
 
     public Warehouse $warehouse;
@@ -41,6 +43,7 @@ class WarehouseEditPage extends Component
         $this->contact_number = $warehouse->contact_number ?? '';
         $this->address = $warehouse->address;
         $this->status = $warehouse->status;
+        $this->fillLocationFromCoordinates($warehouse->latitude, $warehouse->longitude);
         $this->fillWorkingHoursFromWarehouse($warehouse);
 
         $account = $loginAccounts->findTajikistanAccount($warehouse);
@@ -57,6 +60,7 @@ class WarehouseEditPage extends Component
 
         return array_merge(
             $this->warehouseRules(),
+            $this->locationRules(),
             $this->loginRules(isCreate: false, ignoreAdminId: $account?->id),
             $this->workingHoursRules(),
         );
@@ -65,6 +69,7 @@ class WarehouseEditPage extends Component
     public function update(WarehouseLoginAccountService $loginAccounts): void
     {
         try {
+            $this->normalizeLocationInputs();
             $this->normalizeWorkingHourTimes();
             $validated = $this->withValidator(function ($validator): void {
                 $validator->after(fn ($validator) => $this->validateWorkingHoursConsistency($validator));
@@ -121,11 +126,11 @@ class WarehouseEditPage extends Component
 
     protected function mapValidated(array $validated): array
     {
-        return [
+        return array_merge([
             'warehouse_name' => $validated['warehouse_name'],
             'contact_number' => $validated['contact_number'],
             'address' => $validated['address'],
             'status' => $validated['status'],
-        ];
+        ], $this->mapValidatedLocation($validated));
     }
 }

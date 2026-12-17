@@ -5,7 +5,7 @@ namespace App\Services\Order;
 use App\Models\Admin;
 use App\Models\CustomerOrder;
 use App\Models\OrderStatusHistory;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Support\Facades\Schema;
 
 class OrderAuditLogger
@@ -120,7 +120,7 @@ class OrderAuditLogger
     protected function resolveAuthenticatedAdminId(): ?int
     {
         try {
-            $user = Auth::guard('admin')->user();
+            $user = PanelAuth::userForCurrentRequest();
 
             return $user instanceof Admin ? (int) $user->id : null;
         } catch (\Throwable) {

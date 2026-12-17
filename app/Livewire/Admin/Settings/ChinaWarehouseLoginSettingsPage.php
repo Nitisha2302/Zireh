@@ -47,9 +47,10 @@ class ChinaWarehouseLoginSettingsPage extends Component
         flash()->success(__('admin.china_warehouse_login_saved'));
     }
 
-    public function render()
+    public function render(WarehouseLoginAccountService $loginAccounts)
     {
-        return view('livewire.admin.settings.china-warehouse-login-settings-page')
-            ->title(__('admin.china_warehouse_login_settings'));
+        return view('livewire.admin.settings.china-warehouse-login-settings-page', [
+            'hasChinaLoginAccount' => $loginAccounts->findChinaAccount() !== null,
+        ])->title(__('admin.china_warehouse_login_settings'));
     }
 }

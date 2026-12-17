@@ -6,7 +6,7 @@ use App\Livewire\Concerns\ManagesShipmentCargoTracking;
 use App\Models\Admin;
 use App\Models\Shipment;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -21,7 +21,7 @@ class ShipmentDetailPage extends Component
     public function mount(Shipment $shipment, ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
         $shipmentService->ensureTajikistanShipmentAccessible($admin, $shipment);
 
         $this->reloadTrackingShipment($shipment);
@@ -48,7 +48,7 @@ class ShipmentDetailPage extends Component
     public function markReceived(ShipmentService $shipmentService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
         $shipmentService->ensureTajikistanShipmentAccessible($admin, $this->shipment);
 
         try {
@@ -67,7 +67,7 @@ class ShipmentDetailPage extends Component
     public function render()
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         $orders = $this->shipment->orders;
         if ($admin->isTajikistanWarehouseStaff()) {

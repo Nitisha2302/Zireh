@@ -10,7 +10,7 @@ use App\Models\ShippingMethod;
 use App\Services\Order\OrderPickupService;
 use App\Services\Warehouse\OrderExceptionService;
 use App\Services\Warehouse\ParcelScannerService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -78,7 +78,7 @@ class ProcessingPage extends Component
         $this->lastUnidentifiedCode = null;
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         try {
             $resolved = $scannerService->findOrderByScan($rawPayload, $admin, 'tajikistan');
@@ -183,7 +183,7 @@ class ProcessingPage extends Component
 
         try {
             /** @var Admin $admin */
-            $admin = Auth::guard('admin')->user();
+            $admin = PanelAuth::tajikistanUser();
             $order = $this->syncSelectedShippingMethod();
 
             $completedOrder = $pickupService->confirmPickup(
@@ -226,7 +226,7 @@ class ProcessingPage extends Component
     public function flagException(string $type, OrderExceptionService $exceptionService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         $code = $this->lastUnidentifiedCode
             ?? $this->order?->parcel_code
@@ -367,7 +367,7 @@ class ProcessingPage extends Component
     public function render()
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         return view('livewire.warehouse.tajikistan.processing-page', [
             'shippingMethods' => ShippingMethod::query()

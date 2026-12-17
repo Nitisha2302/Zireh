@@ -2,8 +2,8 @@
 
 use App\Models\Admin;
 use App\Models\LoginLog;
+use App\Support\Auth\PanelAuth;
 use App\Support\LocaleManager;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 
@@ -11,10 +11,12 @@ new class extends Component {
     public $admin;
     public array $locales = [];
     public string $currentLocale = 'en';
+    public ?array $impersonation = null;
 
     public function mount()
     {
-        $this->admin = Auth::guard('admin')->user()?->load('warehouse');
+        $this->admin = PanelAuth::tajikistanUser()?->load('warehouse');
+        $this->impersonation = session('warehouse_impersonated_by.' . PanelAuth::GUARD_TAJIKISTAN);
         $manager = app(LocaleManager::class);
         $this->locales = $manager->supportedLocales();
         $this->currentLocale = $manager->resolve(session('locale'), app()->getLocale());
@@ -37,7 +39,7 @@ new class extends Component {
 
     public function logout()
     {
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         if ($admin instanceof Admin) {
             LoginLog::markCurrentSessionLoggedOut($admin, 'tajikistan_warehouse', request());
@@ -48,12 +50,7 @@ new class extends Component {
             ]);
         }
 
-        Auth::guard('admin')->logout();
-
-        if (request()->hasSession()) {
-            request()->session()->invalidate();
-            request()->session()->regenerateToken();
-        }
+        PanelAuth::logoutPanelGuard(PanelAuth::GUARD_TAJIKISTAN, request());
 
         return $this->redirectRoute('tajikistan.login', navigate: true);
     }
@@ -69,6 +66,13 @@ new class extends Component {
 
     <div class="navbar-nav-right d-flex align-items-center justify-content-end" id="navbar-collapse">
         <ul class="navbar-nav flex-row align-items-center ms-md-auto">
+            @if ($impersonation)
+                <li class="nav-item me-3 d-none d-md-block">
+                    <span class="badge bg-label-warning">
+                        <i class="icon-base ti tabler-shield-lock me-1"></i>{{ __('admin.impersonated_by_super_admin') }}
+                    </span>
+                </li>
+            @endif
             @if ($admin?->warehouse)
                 <li class="nav-item me-3 d-none d-md-block">
                     <span class="badge bg-label-primary">{{ $admin->warehouse->warehouse_name }}</span>

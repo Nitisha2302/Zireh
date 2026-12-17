@@ -6,7 +6,7 @@ use App\Livewire\Concerns\InteractsWithExceptionManagement;
 use App\Models\Admin;
 use App\Models\OrderException;
 use App\Services\Warehouse\OrderExceptionService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -23,7 +23,7 @@ class ExceptionListPage extends Component
     public function render(OrderExceptionService $exceptionService)
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         return view('livewire.warehouse.tajikistan.exception-list-page', [
             'exceptions' => $exceptionService->paginateForPanel(

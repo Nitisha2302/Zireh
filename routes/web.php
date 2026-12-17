@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\WarehouseImpersonationController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\Warehouse\ChinaShipmentExportController;
 use App\Livewire\Admin\Customer\CustomerEditPage;
@@ -105,7 +106,7 @@ Route::get('sp/login', LoginPage::class)->name('login');
 
 Route::get('china/login', ChinaLoginPage::class)->name('china.login');
 
-Route::prefix('china')->name('china.')->middleware(['is_auth:admin', 'admin.role:china_warehouse'])->group(function () {
+Route::prefix('china')->name('china.')->middleware(['is_auth:china_warehouse', 'admin.role:china_warehouse'])->group(function () {
     Route::get('profile', ChinaProfilePage::class)->name('profile');
     Route::get('orders', ChinaOrderListPage::class)->name('orders.index');
     Route::get('orders/bulk-upload', ChinaBulkStatusUploadPage::class)->name('orders.bulk-upload');
@@ -121,7 +122,7 @@ Route::prefix('china')->name('china.')->middleware(['is_auth:admin', 'admin.role
 
 Route::get('tajikistan/login', TajikistanLoginPage::class)->name('tajikistan.login');
 
-Route::prefix('tajikistan')->name('tajikistan.')->middleware(['is_auth:admin', 'admin.role:tajikistan_warehouse'])->group(function () {
+Route::prefix('tajikistan')->name('tajikistan.')->middleware(['is_auth:tajikistan_warehouse', 'admin.role:tajikistan_warehouse'])->group(function () {
     Route::get('profile', TajikistanProfilePage::class)->name('profile');
     Route::get('orders', TajikistanOrderListPage::class)->name('orders.index');
     Route::get('orders/bulk-upload', TajikistanBulkStatusUploadPage::class)->name('orders.bulk-upload');
@@ -157,6 +158,7 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
         Route::get('settings/dc-next', DcNextSettingsPage::class)->name('settings.dc-next');
         Route::get('settings/elim-warehouse', ElimWarehouseSettingsPage::class)->name('settings.elim-warehouse');
         Route::get('settings/china-warehouse-login', ChinaWarehouseLoginSettingsPage::class)->name('settings.china-warehouse-login');
+        Route::post('settings/china-warehouse/login-as', [WarehouseImpersonationController::class, 'loginChina'])->name('settings.china-warehouse.login-as');
         Route::get('settings/company', CompanySettingsPage::class)->name('settings.company');
         Route::get('settings/privacy-terms', PrivacyTermsSettingsPage::class)->name('settings.privacy-terms');
 
@@ -182,6 +184,7 @@ Route::prefix('admin')->name('admin.')->middleware(['is_auth:admin'])->group(fun
 
         Route::get('warehouses', WarehouseListPage::class)->name('warehouses.index');
         Route::get('warehouses/create', WarehouseCreatePage::class)->name('warehouses.create');
+        Route::post('warehouses/{warehouse}/login-as', [WarehouseImpersonationController::class, 'loginTajikistan'])->name('warehouses.login-as');
         Route::get('warehouses/{warehouse}', WarehouseShowPage::class)->name('warehouses.show');
         Route::get('warehouses/{warehouse}/edit', WarehouseEditPage::class)->name('warehouses.edit');
 

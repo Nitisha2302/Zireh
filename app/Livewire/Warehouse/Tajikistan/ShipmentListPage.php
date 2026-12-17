@@ -5,7 +5,7 @@ namespace App\Livewire\Warehouse\Tajikistan;
 use App\Models\Admin;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -32,7 +32,7 @@ class ShipmentListPage extends Component
     public function render(ShipmentService $shipmentService, OrderStatusService $orderStatusService)
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
 
         return view('livewire.warehouse.tajikistan.shipment-list-page', [
             'shipments' => $shipmentService->paginateTajikistanShipments(

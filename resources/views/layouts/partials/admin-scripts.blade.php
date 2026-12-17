@@ -212,4 +212,100 @@
         }
         setTimeout(() => state.map.invalidateSize(), 60);
     };
+
+    window.__warehousePickerMaps = window.__warehousePickerMaps || {};
+
+    window.initWarehouseCoordinateMap = function (elId, options) {
+        if (!window.L) {
+            return null;
+        }
+        const container = document.getElementById(elId);
+        if (!container) {
+            return null;
+        }
+
+        const hasCoords = options.lat !== null && options.lat !== '' && options.lng !== null && options.lng !== '';
+        const initLat = hasCoords ? Number(options.lat) : Number(options.defaultLat || 38.5598);
+        const initLng = hasCoords ? Number(options.lng) : Number(options.defaultLng || 68.7870);
+        const initZoom = hasCoords ? (options.readonly ? 14 : 12) : 6;
+        const isReadonly = Boolean(options.readonly);
+
+        let state = window.__warehousePickerMaps[elId];
+        if (state && state.container === container) {
+            return state;
+        }
+        if (state && state.map) {
+            try { state.map.remove(); } catch (e) {}
+        }
+
+        const map = window.L.map(container, {
+            center: [initLat, initLng],
+            zoom: initZoom,
+            scrollWheelZoom: false,
+        });
+
+        window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            maxZoom: 18,
+        }).addTo(map);
+
+        const marker = window.L.marker([initLat, initLng], {
+            draggable: !isReadonly,
+        });
+
+        if (hasCoords || !isReadonly) {
+            marker.addTo(map);
+        }
+
+        const publishCoords = (latlng) => {
+            if (typeof options.onSelect === 'function') {
+                options.onSelect(
+                    Number(latlng.lat.toFixed(7)),
+                    Number(latlng.lng.toFixed(7))
+                );
+            }
+        };
+
+        if (!isReadonly) {
+            map.on('click', (event) => {
+                if (!map.hasLayer(marker)) {
+                    marker.addTo(map);
+                }
+                marker.setLatLng(event.latlng);
+                publishCoords(event.latlng);
+            });
+
+            marker.on('dragend', () => {
+                publishCoords(marker.getLatLng());
+            });
+        }
+
+        state = {
+            container,
+            map,
+            marker,
+            setPosition(lat, lng, pan = true) {
+                const parsedLat = Number(lat);
+                const parsedLng = Number(lng);
+                if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+                    return;
+                }
+                if (!map.hasLayer(marker)) {
+                    marker.addTo(map);
+                }
+                marker.setLatLng([parsedLat, parsedLng]);
+                if (pan) {
+                    map.setView([parsedLat, parsedLng], Math.max(map.getZoom(), 11));
+                }
+            },
+            clearPosition() {
+                marker.setLatLng([Number(options.defaultLat || 38.5598), Number(options.defaultLng || 68.7870)]);
+                map.setView([Number(options.defaultLat || 38.5598), Number(options.defaultLng || 68.7870)], 5);
+            },
+        };
+
+        window.__warehousePickerMaps[elId] = state;
+        setTimeout(() => map.invalidateSize(), 80);
+
+        return state;
+    };
 </script>

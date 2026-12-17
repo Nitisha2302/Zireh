@@ -57,6 +57,12 @@ class Warehouse extends Model
         return $this->hasMany(WarehouseWorkingHour::class)->orderBy('day_of_week');
     }
 
+    public function tajikistanStaffAccount(): HasOne
+    {
+        return $this->hasOne(Admin::class, 'warehouse_id')
+            ->where('role', Admin::ROLE_TAJIKISTAN_WAREHOUSE);
+    }
+
     public function isOpenNow(?CarbonInterface $at = null): bool
     {
         if (! $this->isActive()) {

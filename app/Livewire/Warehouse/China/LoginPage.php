@@ -4,6 +4,7 @@ namespace App\Livewire\Warehouse\China;
 
 use App\Models\Admin;
 use App\Models\LoginLog;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Layout;
@@ -23,7 +24,7 @@ class LoginPage extends Component
 
     public function mount(): void
     {
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
 
         if (! $admin instanceof Admin) {
             return;
@@ -40,37 +41,38 @@ class LoginPage extends Component
         $field = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
         $admin = Admin::query()->where($field, $login)->first();
 
-        if (! Auth::guard('admin')->attempt([$field => $login, 'password' => $this->password], $this->remember)) {
+        if (! Auth::guard(PanelAuth::GUARD_CHINA)->attempt([$field => $login, 'password' => $this->password], $this->remember)) {
             LoginLog::recordFailure('china_warehouse', $login, request(), $admin, 'Invalid credentials');
             $this->addError('login', __('admin.invalid_credentials'));
 
             return null;
         }
 
-        $admin = Auth::guard('admin')->user();
+        $admin = Auth::guard(PanelAuth::GUARD_CHINA)->user();
 
         if ($admin->isSuperAdmin()) {
-            Auth::guard('admin')->logout();
+            Auth::guard(PanelAuth::GUARD_CHINA)->logout();
             $this->addError('login', __('admin.use_admin_login'));
 
             return null;
         }
 
         if ($admin->isTajikistanWarehouseStaff()) {
-            Auth::guard('admin')->logout();
+            Auth::guard(PanelAuth::GUARD_CHINA)->logout();
             $this->addError('login', __('admin.use_tajikistan_warehouse_login'));
 
             return null;
         }
 
         if (! $admin->isChinaWarehouseStaff()) {
-            Auth::guard('admin')->logout();
+            Auth::guard(PanelAuth::GUARD_CHINA)->logout();
             $this->addError('login', __('admin.invalid_credentials'));
 
             return null;
         }
 
         if (request()->hasSession()) {
+            request()->session()->forget('warehouse_impersonated_by.'.PanelAuth::GUARD_CHINA);
             request()->session()->regenerate();
         }
 

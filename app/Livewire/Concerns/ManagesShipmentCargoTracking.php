@@ -6,7 +6,7 @@ use App\Models\Admin;
 use App\Models\Shipment;
 use App\Services\Warehouse\ShipmentCargoTrackingCalculator;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 
 trait ManagesShipmentCargoTracking
@@ -77,7 +77,7 @@ trait ManagesShipmentCargoTracking
         ]);
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         try {
             $updated = $shipmentService->updateCargoTracking(

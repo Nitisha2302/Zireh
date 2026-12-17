@@ -183,7 +183,18 @@
                                     </div>
                                 </div>
                             </td>
-                            <td>{{ $warehouse->address }}</td>
+                            <td>
+                                <div>{{ $warehouse->address }}</div>
+                                @if ($warehouse->latitude !== null && $warehouse->longitude !== null)
+                                    <span class="badge bg-label-info mt-1 font-monospace" style="font-size: 0.72rem;">
+                                        <i class="icon-base ti tabler-map-pin me-1"></i>{{ number_format((float) $warehouse->latitude, 4) }}, {{ number_format((float) $warehouse->longitude, 4) }}
+                                    </span>
+                                @else
+                                    <span class="badge bg-label-secondary mt-1" style="font-size: 0.72rem;">
+                                        {{ __('admin.no_coordinates_set') }}
+                                    </span>
+                                @endif
+                            </td>
                             <td>{{ $warehouse->contact_number ?: '—' }}</td>
                             <td>
                                 @if ($warehouse->isActive())
@@ -209,6 +220,23 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-flex justify-content-end gap-1">
+                                    @if ($warehouse->isActive() && $warehouse->tajikistanStaffAccount)
+                                        <form method="POST" action="{{ route('admin.warehouses.login-as', $warehouse) }}" target="_blank" class="d-inline">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-label-success text-nowrap" title="{{ __('admin.login_with_warehouse') }}">
+                                                <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_warehouse') }}
+                                            </button>
+                                        </form>
+                                    @else
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm btn-label-secondary text-nowrap"
+                                            disabled
+                                            title="{{ $warehouse->isActive() ? __('admin.warehouse_login_account_missing') : __('admin.warehouse_inactive_cannot_login') }}"
+                                        >
+                                            <i class="icon-base ti tabler-login me-1"></i>{{ __('admin.login_with_warehouse') }}
+                                        </button>
+                                    @endif
                                     <a href="{{ route('admin.warehouses.show', $warehouse) }}" class="btn btn-sm btn-icon btn-text-secondary rounded" title="{{ __('admin.view') }}">
                                         <i class="icon-base ti tabler-eye"></i>
                                     </a>

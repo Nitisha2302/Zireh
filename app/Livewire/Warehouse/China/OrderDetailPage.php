@@ -7,7 +7,7 @@ use App\Models\CustomerOrder;
 use App\Services\Order\CustomerOrderLifecycleService;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\WarehousePanelService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -24,7 +24,7 @@ class OrderDetailPage extends Component
     public function mount(CustomerOrder $order, WarehousePanelService $warehousePanelService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $warehousePanelService->ensureChinaOrderAccessible($admin, $order);
 
         $this->order = $order->load(['user', 'items', 'orderStatus', 'warehouse', 'shippingMethod', 'shipment']);
@@ -82,7 +82,7 @@ class OrderDetailPage extends Component
         WarehousePanelService $warehousePanelService,
     ) {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
         $warehousePanelService->ensureChinaOrderAccessible($admin, $this->order);
 
         try {

@@ -9,7 +9,7 @@ use App\Services\Order\CustomerOrderLifecycleService;
 use App\Services\Order\OrderPickupService;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\WarehousePanelService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -38,7 +38,7 @@ class OrderDetailPage extends Component
     public function mount(CustomerOrder $order, WarehousePanelService $warehousePanelService): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
         $warehousePanelService->ensureTajikistanOrderAccessible($admin, $order);
 
         $this->order = $order->load(['user', 'items', 'orderStatus', 'warehouse', 'shippingMethod', 'shipment']);
@@ -160,7 +160,7 @@ class OrderDetailPage extends Component
 
         try {
             /** @var Admin $admin */
-            $admin = Auth::guard('admin')->user();
+            $admin = PanelAuth::tajikistanUser();
             $order = $this->prepareOrderForPickup();
 
             $this->order = $pickupService->confirmPickup($order, $admin, $this->measurementPayload($data));
@@ -198,7 +198,7 @@ class OrderDetailPage extends Component
         WarehousePanelService $warehousePanelService,
     ): void {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::tajikistanUser();
         $warehousePanelService->ensureTajikistanOrderAccessible($admin, $this->order);
 
         try {

@@ -3,7 +3,7 @@
 namespace App\Livewire\Warehouse\Concerns;
 
 use App\Models\Admin;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 
@@ -17,7 +17,7 @@ trait ManagesWarehouseProfile
 
     public function updatePassword(): void
     {
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         $this->validate([
             'currentPassword' => ['required', 'string'],
@@ -41,9 +41,11 @@ trait ManagesWarehouseProfile
 
     protected function renderProfile(string $panelTitle)
     {
+        $admin = PanelAuth::userForComponent($this);
+
         return view('livewire.warehouse.profile-page', [
-            'admin' => Auth::guard('admin')->user()?->load('warehouse.workingHours'),
-            'roleLabel' => Admin::roles()[Auth::guard('admin')->user()?->role] ?? '',
+            'admin' => $admin?->load('warehouse.workingHours'),
+            'roleLabel' => Admin::roles()[$admin?->role] ?? '',
             'panelTitle' => $panelTitle,
         ])->title(__('admin.my_profile'));
     }

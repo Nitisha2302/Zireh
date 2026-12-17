@@ -3,8 +3,10 @@
 namespace App\Livewire\Admin\Settings;
 
 use App\Helpers\SettingHelper;
+use App\Livewire\Admin\Warehouse\Concerns\ManagesWarehouseLocation;
 use App\Models\ChinaWarehouse;
 use App\Models\Setting;
+use App\Services\Admin\WarehouseLoginAccountService;
 use App\Support\Elim\ElimWarehouseAddress;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -13,6 +15,8 @@ use Livewire\Component;
 #[Layout('layouts::admin', ['title' => 'China Warehouses (Elim)'])]
 class ElimWarehouseSettingsPage extends Component
 {
+    use ManagesWarehouseLocation;
+
     public ?int $editingId = null;
 
     public bool $showForm = false;
@@ -34,10 +38,6 @@ class ElimWarehouseSettingsPage extends Component
     public string $area = '';
 
     public string $town = '';
-
-    public string $latitude = '';
-
-    public string $longitude = '';
 
     public bool $is_default = true;
 
@@ -66,8 +66,10 @@ class ElimWarehouseSettingsPage extends Component
         $this->area = (string) ($defaults['area'] ?? '');
         $this->town = (string) ($defaults['town'] ?? '');
         $this->address = (string) ($defaults['address'] ?? '');
-        $this->latitude = $prefillDefault ? (string) ChinaWarehouse::DEFAULT_LATITUDE : '';
-        $this->longitude = $prefillDefault ? (string) ChinaWarehouse::DEFAULT_LONGITUDE : '';
+        $this->fillLocationFromCoordinates(
+            $prefillDefault ? ChinaWarehouse::DEFAULT_LATITUDE : null,
+            $prefillDefault ? ChinaWarehouse::DEFAULT_LONGITUDE : null,
+        );
         $this->is_default = ChinaWarehouse::query()->count() === 0;
         $this->is_active = true;
     }
@@ -87,8 +89,7 @@ class ElimWarehouseSettingsPage extends Component
         $this->area = $warehouse->area;
         $this->town = (string) ($warehouse->town ?? '');
         $this->address = $warehouse->address;
-        $this->latitude = $warehouse->latitude !== null ? (string) $warehouse->latitude : '';
-        $this->longitude = $warehouse->longitude !== null ? (string) $warehouse->longitude : '';
+        $this->fillLocationFromCoordinates($warehouse->latitude, $warehouse->longitude);
         $this->is_default = (bool) $warehouse->is_default;
         $this->is_active = (bool) $warehouse->is_active;
     }
@@ -102,7 +103,9 @@ class ElimWarehouseSettingsPage extends Component
 
     public function save(): void
     {
-        $this->validate([
+        $this->normalizeLocationInputs();
+
+        $validated = $this->validate(array_merge([
             'label' => ['required', 'string', 'max:150'],
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'max:30'],
@@ -112,16 +115,15 @@ class ElimWarehouseSettingsPage extends Component
             'city' => ['required', 'string', 'max:120'],
             'area' => ['required', 'string', 'max:120'],
             'town' => ['nullable', 'string', 'max:120'],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'is_default' => ['boolean'],
             'is_active' => ['boolean'],
-        ]);
+        ], $this->locationRules()));
 
         $makeDefault = $this->is_default || ChinaWarehouse::query()->count() === 0;
         $isActive = $makeDefault ? true : $this->is_active;
+        $coords = $this->mapValidatedLocation($validated);
 
-        $warehouse = DB::transaction(function () use ($makeDefault, $isActive): ChinaWarehouse {
+        $warehouse = DB::transaction(function () use ($makeDefault, $isActive, $coords): ChinaWarehouse {
             $attributes = [
                 'label' => trim($this->label),
                 'name' => trim($this->name),
@@ -132,8 +134,8 @@ class ElimWarehouseSettingsPage extends Component
                 'area' => trim($this->area),
                 'town' => trim($this->town) !== '' ? trim($this->town) : null,
                 'address' => trim($this->address),
-                'latitude' => trim($this->latitude) !== '' ? round((float) $this->latitude, 7) : null,
-                'longitude' => trim($this->longitude) !== '' ? round((float) $this->longitude, 7) : null,
+                'latitude' => $coords['latitude'],
+                'longitude' => $coords['longitude'],
                 'is_default' => $makeDefault,
                 'is_active' => $isActive,
             ];
@@ -189,7 +191,7 @@ class ElimWarehouseSettingsPage extends Component
         flash()->success("China warehouse \"{$label}\" deleted.");
     }
 
-    public function render()
+    public function render(WarehouseLoginAccountService $loginAccounts)
     {
         return view('livewire.admin.settings.elim-warehouse-settings-page', [
             'warehouses' => ChinaWarehouse::query()
@@ -197,6 +199,7 @@ class ElimWarehouseSettingsPage extends Component
                 ->orderByDesc('is_active')
                 ->orderBy('id')
                 ->get(),
+            'hasChinaLoginAccount' => $loginAccounts->findChinaAccount() !== null,
         ])->title('China Warehouses (Elim)');
     }
 }

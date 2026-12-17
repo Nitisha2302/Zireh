@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\LoginLog;
+use App\Support\Auth\PanelAuth;
 use App\Support\LocaleManager;
 use Illuminate\Support\Facades\Log;
 use Livewire\Component;
@@ -57,12 +58,7 @@ new class extends Component {
             ]);
         }
 
-        auth()->guard('admin')->logout();
-
-        if (request()->hasSession()) {
-            request()->session()->invalidate();
-            request()->session()->regenerateToken();
-        }
+        PanelAuth::logoutPanelGuard(PanelAuth::GUARD_ADMIN, request());
 
         return $this->redirectRoute('login', navigate: true);
     }

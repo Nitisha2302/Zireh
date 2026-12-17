@@ -12,6 +12,7 @@ use App\Models\UserAddress;
 use App\Models\UserCartItem;
 use App\Models\Warehouse;
 use App\Services\Currency\CurrencyExchangeService;
+use App\Services\Warehouse\CargoRouteWaypoints;
 use App\Support\Elim\ElimApiConfig;
 use App\Support\Elim\ElimWarehouseAddress;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -269,4 +270,62 @@ it('automatically sends the default china warehouse address to elim api on order
             && ($receiver['town'] ?? null) === '天河南街道'
             && ($receiver['address'] ?? null) === '体育西路123号';
     });
+});
+
+it('saves, validates, and displays custom latitude and longitude for china warehouses and updates cargo map origin', function () {
+    $admin = createTestAdmin();
+    $this->actingAs($admin, 'admin');
+
+    Livewire::test(ElimWarehouseSettingsPage::class)
+        ->set('label', 'Guangzhou Hub')
+        ->set('name', 'GZ Receiver')
+        ->set('phone', '02088889999')
+        ->set('mobile', '13900139000')
+        ->set('province', '广东省')
+        ->set('city', '广州市')
+        ->set('area', '白云区')
+        ->set('address', '白云大道88号')
+        ->set('latitude', '23.1291')
+        ->set('longitude', '')
+        ->call('save')
+        ->assertHasErrors(['longitude']);
+
+    Livewire::test(ElimWarehouseSettingsPage::class)
+        ->set('label', 'Guangzhou Hub')
+        ->set('name', 'GZ Receiver')
+        ->set('phone', '02088889999')
+        ->set('mobile', '13900139000')
+        ->set('province', '广东省')
+        ->set('city', '广州市')
+        ->set('area', '白云区')
+        ->set('address', '白云大道88号')
+        ->set('latitude', '23.1291')
+        ->set('longitude', '113.2644')
+        ->set('is_default', true)
+        ->set('is_active', true)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSee('23.1291, 113.2644');
+
+    $chinaWh = ChinaWarehouse::query()->firstOrFail();
+    expect((float) $chinaWh->latitude)->toBe(23.1291)
+        ->and((float) $chinaWh->longitude)->toBe(113.2644);
+
+    // Editing preserves & updates coordinates cleanly
+    Livewire::test(ElimWarehouseSettingsPage::class)
+        ->call('edit', $chinaWh->id)
+        ->assertSet('latitude', '23.1291000')
+        ->assertSet('longitude', '113.2644000')
+        ->set('latitude', '43.8256')
+        ->set('longitude', '87.6168')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect((float) $chinaWh->fresh()->latitude)->toBe(43.8256)
+        ->and((float) $chinaWh->fresh()->longitude)->toBe(87.6168);
+
+    // Cargo route origin automatically uses configured China warehouse coordinates
+    $route = app(CargoRouteWaypoints::class)->buildForProgress(0.0);
+    expect($route['polyline'][0]['lat'])->toBe(43.8256)
+        ->and($route['polyline'][0]['lng'])->toBe(87.6168);
 });

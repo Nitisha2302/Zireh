@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin\Warehouse;
 
+use App\Livewire\Admin\Warehouse\Concerns\ManagesWarehouseLocation;
 use App\Livewire\Admin\Warehouse\Concerns\ManagesWarehouseWorkingHours;
 use App\Models\Warehouse;
 use App\Services\Admin\WarehouseLoginAccountService;
@@ -14,6 +15,7 @@ use Livewire\Component;
 #[Layout('layouts::admin', ['title' => 'Add Warehouse'])]
 class WarehouseCreatePage extends Component
 {
+    use ManagesWarehouseLocation;
     use ManagesWarehouseWorkingHours;
 
     public string $warehouse_name = '';
@@ -34,12 +36,18 @@ class WarehouseCreatePage extends Component
 
     protected function rules(): array
     {
-        return array_merge($this->warehouseRules(), $this->loginRules(isCreate: true), $this->workingHoursRules());
+        return array_merge(
+            $this->warehouseRules(),
+            $this->locationRules(),
+            $this->loginRules(isCreate: true),
+            $this->workingHoursRules()
+        );
     }
 
     public function save(WarehouseLoginAccountService $loginAccounts): void
     {
         try {
+            $this->normalizeLocationInputs();
             $this->normalizeWorkingHourTimes();
             $validated = $this->withValidator(function ($validator): void {
                 $validator->after(fn ($validator) => $this->validateWorkingHoursConsistency($validator));
@@ -97,11 +105,11 @@ class WarehouseCreatePage extends Component
 
     protected function mapValidated(array $validated): array
     {
-        return [
+        return array_merge([
             'warehouse_name' => $validated['warehouse_name'],
             'contact_number' => $validated['contact_number'],
             'address' => $validated['address'],
             'status' => $validated['status'],
-        ];
+        ], $this->mapValidatedLocation($validated));
     }
 }

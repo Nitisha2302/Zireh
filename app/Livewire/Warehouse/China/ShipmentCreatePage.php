@@ -7,7 +7,7 @@ use App\Models\OrderStatus;
 use App\Models\Shipment;
 use App\Services\Order\OrderStatusService;
 use App\Services\Warehouse\ShipmentService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -91,7 +91,7 @@ class ShipmentCreatePage extends Component
     public function save(ShipmentService $shipmentService)
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::chinaUser();
 
         if (! $admin->canAccessChinaWarehousePanel()) {
             abort(403);

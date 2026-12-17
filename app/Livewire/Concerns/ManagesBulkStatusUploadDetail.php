@@ -6,7 +6,7 @@ use App\Models\Admin;
 use App\Models\BulkStatusUpload;
 use App\Models\BulkStatusUploadItem;
 use App\Services\Warehouse\BulkOrderStatusUploadService;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Livewire\WithPagination;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -31,7 +31,7 @@ trait ManagesBulkStatusUploadDetail
     public function mountBulkStatusUploadDetail(BulkStatusUpload $upload, BulkOrderStatusUploadService $service): void
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
         $service->ensureUploadAccessible($admin, $upload, $this->bulkUploadPanel());
 
         $this->upload = $upload->load(['admin', 'targetOrderStatus']);
@@ -50,7 +50,7 @@ trait ManagesBulkStatusUploadDetail
     public function exportCsv(BulkOrderStatusUploadService $service): StreamedResponse
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
         $service->ensureUploadAccessible($admin, $this->upload, $this->bulkUploadPanel());
 
         $upload = $this->upload->load(['targetOrderStatus', 'items.order', 'items.fromOrderStatus', 'items.toOrderStatus']);

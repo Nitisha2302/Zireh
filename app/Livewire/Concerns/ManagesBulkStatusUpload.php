@@ -8,7 +8,7 @@ use App\Models\BulkStatusUploadItem;
 use App\Models\OrderStatus;
 use App\Services\Warehouse\BulkOrderStatusUploadService;
 use App\Services\Warehouse\SpreadsheetOrderCodeReader;
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Illuminate\Validation\ValidationException;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
@@ -109,7 +109,7 @@ trait ManagesBulkStatusUpload
         ]);
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         try {
             $upload = $service->apply(
@@ -173,7 +173,7 @@ trait ManagesBulkStatusUpload
     public function exportUploadCsv(int $uploadId, BulkOrderStatusUploadService $service): StreamedResponse
     {
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
         $upload = BulkStatusUpload::query()
             ->with(['targetOrderStatus', 'items.order', 'items.fromOrderStatus', 'items.toOrderStatus'])
             ->findOrFail($uploadId);
@@ -243,7 +243,7 @@ trait ManagesBulkStatusUpload
         ]);
 
         /** @var Admin $admin */
-        $admin = Auth::guard('admin')->user();
+        $admin = PanelAuth::userForComponent($this);
 
         try {
             $analysis = $service->analyze(

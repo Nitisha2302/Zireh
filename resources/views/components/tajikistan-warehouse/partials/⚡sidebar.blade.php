@@ -1,12 +1,12 @@
 <?php
 
-use Illuminate\Support\Facades\Auth;
+use App\Support\Auth\PanelAuth;
 use Livewire\Component;
 
 new class extends Component {
     public function mount(): void
     {
-        $this->assignedWarehouse = Auth::guard('admin')->user()?->warehouse;
+        $this->assignedWarehouse = PanelAuth::tajikistanUser()?->warehouse;
     }
 
     public $assignedWarehouse = null;
