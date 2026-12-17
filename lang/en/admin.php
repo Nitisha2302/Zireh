@@ -1261,4 +1261,10 @@ return [
     'warehouse_login_account_missing' => 'No login account is configured for this warehouse yet.',
     'warehouse_inactive_cannot_login' => 'Inactive warehouses cannot be logged into.',
     'impersonated_by_super_admin' => 'Opened by Admin',
+    'search_location_placeholder' => 'Search city or street on OpenStreetMap...',
+    'search_map' => 'Search',
+    'searching_map' => 'Searching...',
+    'location_not_found' => 'No matching location found on OpenStreetMap.',
+    'map_search_failed' => 'Could not search OpenStreetMap right now. Click the map or enter coordinates manually.',
+    'view_on_openstreetmap' => 'View on OpenStreetMap',
 ];

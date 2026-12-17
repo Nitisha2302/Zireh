@@ -150,9 +150,16 @@
                             <td class="small" style="max-width: 360px;">
                                 <div>{{ $wh->fullAddress() }}</div>
                                 @if ($wh->latitude !== null && $wh->longitude !== null)
-                                    <span class="badge bg-label-info mt-1 font-monospace" style="font-size: 0.72rem;">
+                                    <a
+                                        href="{{ \App\Services\Warehouse\CargoRouteWaypoints::openStreetMapUrl($wh->latitude, $wh->longitude) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title="{{ __('admin.view_on_openstreetmap') }}"
+                                        class="badge bg-label-info mt-1 font-monospace text-decoration-none"
+                                        style="font-size: 0.72rem;"
+                                    >
                                         <i class="icon-base ti tabler-map-pin me-1"></i>{{ number_format((float) $wh->latitude, 4) }}, {{ number_format((float) $wh->longitude, 4) }}
-                                    </span>
+                                    </a>
                                 @else
                                     <span class="badge bg-label-secondary mt-1" style="font-size: 0.72rem;">
                                         {{ __('admin.no_coordinates_set') }}

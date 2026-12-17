@@ -97,6 +97,48 @@
 <script>
     window.__cargoMapInstances = window.__cargoMapInstances || {};
 
+    window.createOpenStreetMapTileLayer = function () {
+        return window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+        });
+    };
+
+    window.searchOpenStreetMapLocation = async function (query) {
+        const trimmed = (query || '').trim();
+        if (!trimmed) {
+            return null;
+        }
+
+        const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=' + encodeURIComponent(trimmed);
+        const response = await fetch(url, {
+            headers: {
+                'Accept': 'application/json',
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error('OpenStreetMap search request failed with status ' + response.status);
+        }
+
+        const results = await response.json();
+        if (!Array.isArray(results) || results.length === 0) {
+            return null;
+        }
+
+        const lat = Number(results[0].lat);
+        const lng = Number(results[0].lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+            return null;
+        }
+
+        return {
+            lat: Number(lat.toFixed(7)),
+            lng: Number(lng.toFixed(7)),
+            displayName: results[0].display_name || trimmed,
+        };
+    };
+
     window.initOrUpdateCargoRouteMap = function (elId, tracking) {
         if (!tracking || !tracking.route || !window.L) {
             return;
@@ -122,9 +164,8 @@
                 attributionControl: false,
                 scrollWheelZoom: false,
             });
-            window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-                maxZoom: 18,
-            }).addTo(map);
+            window.L.control.attribution({ prefix: false }).addTo(map);
+            window.createOpenStreetMapTileLayer().addTo(map);
             state = {
                 container: container,
                 map: map,
@@ -241,12 +282,12 @@
         const map = window.L.map(container, {
             center: [initLat, initLng],
             zoom: initZoom,
+            attributionControl: false,
             scrollWheelZoom: false,
         });
 
-        window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            maxZoom: 18,
-        }).addTo(map);
+        window.L.control.attribution({ prefix: false }).addTo(map);
+        window.createOpenStreetMapTileLayer().addTo(map);
 
         const marker = window.L.marker([initLat, initLng], {
             draggable: !isReadonly,

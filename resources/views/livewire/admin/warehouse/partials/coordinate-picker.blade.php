@@ -8,24 +8,37 @@
     $currentLat = $currentLat ?? '';
     $currentLng = $currentLng ?? '';
     $readonly = (bool) ($readonly ?? false);
+    $hasStaticCoords = is_numeric($currentLat) && is_numeric($currentLng);
+    $staticOsmUrl = $hasStaticCoords
+        ? \App\Services\Warehouse\CargoRouteWaypoints::openStreetMapUrl($currentLat, $currentLng)
+        : null;
 @endphp
 
 <div
     x-data="{
         mapInstance: null,
+        currentLat: @js($readonly) ? @js($currentLat) : ($wire.get(@js($latModel)) ?? ''),
+        currentLng: @js($readonly) ? @js($currentLng) : ($wire.get(@js($lngModel)) ?? ''),
+        searchQuery: '',
+        searching: false,
+        searchError: '',
+        searchResultLabel: '',
         init() {
             const mountPicker = () => {
                 if (!window.initWarehouseCoordinateMap) return;
                 this.mapInstance = window.initWarehouseCoordinateMap(@js($mapId), {
-                    lat: @js($readonly) ? @js($currentLat) : $wire.get(@js($latModel)),
-                    lng: @js($readonly) ? @js($currentLng) : $wire.get(@js($lngModel)),
+                    lat: this.currentLat,
+                    lng: this.currentLng,
                     defaultLat: @js($defaultLat),
                     defaultLng: @js($defaultLng),
                     readonly: @js($readonly),
                     onSelect: (lat, lng) => {
                         if (@js($readonly)) return;
-                        $wire.set(@js($latModel), String(lat));
-                        $wire.set(@js($lngModel), String(lng));
+                        this.currentLat = String(lat);
+                        this.currentLng = String(lng);
+                        this.searchError = '';
+                        $wire.set(@js($latModel), this.currentLat);
+                        $wire.set(@js($lngModel), this.currentLng);
                     },
                 });
             };
@@ -33,8 +46,14 @@
             this.$nextTick(mountPicker);
 
             if (!@js($readonly)) {
-                this.$watch('$wire.' + @js($latModel), (val) => this.syncFromInputs(val, $wire.get(@js($lngModel))));
-                this.$watch('$wire.' + @js($lngModel), (val) => this.syncFromInputs($wire.get(@js($latModel)), val));
+                this.$watch('$wire.' + @js($latModel), (val) => {
+                    this.currentLat = val ?? '';
+                    this.syncFromInputs(val, $wire.get(@js($lngModel)));
+                });
+                this.$watch('$wire.' + @js($lngModel), (val) => {
+                    this.currentLng = val ?? '';
+                    this.syncFromInputs($wire.get(@js($latModel)), val);
+                });
             }
         },
         syncFromInputs(lat, lng) {
@@ -43,14 +62,63 @@
                 this.mapInstance.setPosition(lat, lng, true);
             }
         },
+        openStreetMapUrl() {
+            if (this.currentLat === null || this.currentLat === '' || this.currentLng === null || this.currentLng === '') {
+                return null;
+            }
+            const parsedLat = Number(this.currentLat);
+            const parsedLng = Number(this.currentLng);
+            if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+                return null;
+            }
+            const latStr = parsedLat.toFixed(7);
+            const lngStr = parsedLng.toFixed(7);
+            return 'https://www.openstreetmap.org/?mlat=' + latStr + '&mlon=' + lngStr + '#map=15/' + latStr + '/' + lngStr;
+        },
+        async searchLocation() {
+            const q = (this.searchQuery || '').trim();
+            if (!q || !window.searchOpenStreetMapLocation) {
+                return;
+            }
+            this.searching = true;
+            this.searchError = '';
+            this.searchResultLabel = '';
+            try {
+                const hit = await window.searchOpenStreetMapLocation(q);
+                if (!hit) {
+                    this.searchError = @js(__('admin.location_not_found'));
+                    return;
+                }
+                this.currentLat = String(hit.lat);
+                this.currentLng = String(hit.lng);
+                this.searchResultLabel = hit.displayName;
+                $wire.set(@js($latModel), this.currentLat);
+                $wire.set(@js($lngModel), this.currentLng);
+                if (this.mapInstance) {
+                    this.mapInstance.setPosition(hit.lat, hit.lng, true);
+                }
+            } catch (e) {
+                this.searchError = @js(__('admin.map_search_failed'));
+            } finally {
+                this.searching = false;
+            }
+        },
         useDefault() {
-            $wire.set(@js($latModel), String(@js($defaultLat)));
-            $wire.set(@js($lngModel), String(@js($defaultLng)));
+            this.currentLat = String(@js($defaultLat));
+            this.currentLng = String(@js($defaultLng));
+            this.searchError = '';
+            this.searchResultLabel = '';
+            $wire.set(@js($latModel), this.currentLat);
+            $wire.set(@js($lngModel), this.currentLng);
             if (this.mapInstance) {
                 this.mapInstance.setPosition(@js($defaultLat), @js($defaultLng), true);
             }
         },
         clearCoords() {
+            this.currentLat = '';
+            this.currentLng = '';
+            this.searchError = '';
+            this.searchResultLabel = '';
             $wire.set(@js($latModel), '');
             $wire.set(@js($lngModel), '');
             if (this.mapInstance) {
@@ -91,11 +159,48 @@
             </div>
         </div>
 
+        <div class="mb-2">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="icon-base ti tabler-search"></i></span>
+                <input
+                    type="text"
+                    class="form-control"
+                    x-model="searchQuery"
+                    @keydown.enter.prevent="searchLocation()"
+                    placeholder="{{ __('admin.search_location_placeholder') }}"
+                >
+                <button
+                    type="button"
+                    class="btn btn-outline-primary"
+                    :disabled="searching"
+                    @click="searchLocation()"
+                >
+                    <span x-text="searching ? @js(__('admin.searching_map')) : @js(__('admin.search_map'))">{{ __('admin.search_map') }}</span>
+                </button>
+            </div>
+            <template x-if="searchError">
+                <div class="text-danger small mt-1" x-text="searchError"></div>
+            </template>
+            <template x-if="searchResultLabel && !searchError">
+                <div class="text-success small mt-1 text-truncate" x-text="searchResultLabel"></div>
+            </template>
+        </div>
+
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
             <small class="text-body-secondary">
                 <i class="icon-base ti tabler-map-pin me-1"></i>{{ __('admin.coordinates_picker_hint') }}
             </small>
-            <div class="d-flex gap-2">
+            <div class="d-flex align-items-center flex-wrap gap-2">
+                <template x-if="openStreetMapUrl()">
+                    <a
+                        :href="openStreetMapUrl()"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="btn btn-xs btn-label-info"
+                    >
+                        <i class="icon-base ti tabler-external-link me-1"></i>{{ __('admin.view_on_openstreetmap') }}
+                    </a>
+                </template>
                 <button type="button" class="btn btn-xs btn-label-primary" @click="useDefault()">
                     {{ __('admin.use_default_coordinates', ['place' => $defaultLabel]) }}
                 </button>
@@ -103,6 +208,17 @@
                     {{ __('admin.clear_coordinates') }}
                 </button>
             </div>
+        </div>
+    @elseif ($staticOsmUrl)
+        <div class="d-flex justify-content-end mb-2">
+            <a
+                href="{{ $staticOsmUrl }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-xs btn-label-info"
+            >
+                <i class="icon-base ti tabler-external-link me-1"></i>{{ __('admin.view_on_openstreetmap') }}
+            </a>
         </div>
     @endif
 

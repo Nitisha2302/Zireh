@@ -288,4 +288,15 @@ class CargoRouteWaypoints
 
         return round($deg, 2);
     }
+
+    /**
+     * Build a canonical OpenStreetMap external map link for the given coordinate pair.
+     */
+    public static function openStreetMapUrl(float|int|string $latitude, float|int|string $longitude, int $zoom = 15): string
+    {
+        $lat = number_format((float) $latitude, 7, '.', '');
+        $lng = number_format((float) $longitude, 7, '.', '');
+
+        return sprintf('https://www.openstreetmap.org/?mlat=%s&mlon=%s#map=%d/%s/%s', $lat, $lng, $zoom, $lat, $lng);
+    }
 }

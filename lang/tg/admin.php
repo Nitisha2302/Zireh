@@ -1234,4 +1234,10 @@ return [
     'warehouse_login_account_missing' => 'Барои ин анбор ҳоло ҳисоби воридшавӣ танзим нашудааст.',
     'warehouse_inactive_cannot_login' => 'Ба анбори ғайрифаъол ворид шудан мумкин нест.',
     'impersonated_by_super_admin' => 'Аз ҷониби админ кушода шуд',
+    'search_location_placeholder' => 'Ҷустуҷӯи шаҳр ё кӯча дар OpenStreetMap...',
+    'search_map' => 'Ҷустуҷӯ',
+    'searching_map' => 'Ҷустуҷӯ...',
+    'location_not_found' => 'Макон дар OpenStreetMap ёфт нашуд.',
+    'map_search_failed' => 'Ҷустуҷӯ дар OpenStreetMap анҷом наёфт. Дар харита пахш кунед ё координатаҳоро дастӣ ворид кунед.',
+    'view_on_openstreetmap' => 'Дар OpenStreetMap кушодан',
 ];

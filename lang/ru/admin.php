@@ -1231,4 +1231,10 @@ return [
     'warehouse_login_account_missing' => 'Для этого склада ещё не настроена учётная запись входа.',
     'warehouse_inactive_cannot_login' => 'Невозможно войти в неактивный склад.',
     'impersonated_by_super_admin' => 'Открыто админом',
+    'search_location_placeholder' => 'Поиск города или улицы в OpenStreetMap...',
+    'search_map' => 'Найти',
+    'searching_map' => 'Поиск...',
+    'location_not_found' => 'Местоположение в OpenStreetMap не найдено.',
+    'map_search_failed' => 'Не удалось выполнить поиск в OpenStreetMap. Нажмите на карту или введите координаты вручную.',
+    'view_on_openstreetmap' => 'Открыть в OpenStreetMap',
 ];
