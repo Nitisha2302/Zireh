@@ -117,11 +117,36 @@ class ShipmentCargoTrackingCalculator
             $destinationWarehouse = $shipment->orders->first()?->warehouse;
         }
 
+        $stageLocations = $shipment->normalizedStageLocations();
+        $activeStageLocation = $stageLocations[$stage] ?? null;
+
         $route = $this->routeWaypoints->buildForProgress(
             progress: $progress,
             destinationWarehouse: $destinationWarehouse,
             locale: $locale,
+            stageLocations: $stageLocations,
         );
+
+        if ($activeStageLocation !== null) {
+            if (in_array($stage, [Shipment::STAGE_DEPARTED_CHINA, Shipment::STAGE_EN_ROUTE_TO_DUSHANBE], true)) {
+                $progress = round((float) ($route['stage_progress'][$stage] ?? $progress), 4);
+                $isMoving = false;
+            }
+
+            $interpolated = $this->routeWaypoints->interpolate($route['polyline'], $progress);
+            $route['truck'] = [
+                'lat' => round((float) $activeStageLocation['lat'], 7),
+                'lng' => round((float) $activeStageLocation['lng'], 7),
+                'bearing' => $interpolated['bearing'],
+            ];
+        }
+
+        $currentLocation = [
+            'lat' => (float) $route['truck']['lat'],
+            'lng' => (float) $route['truck']['lng'],
+            'name' => $activeStageLocation['name'] ?? null,
+            'is_custom' => $activeStageLocation !== null,
+        ];
 
         $checkpoints = $this->buildLegacyCheckpoints(
             stage: $stage,
@@ -150,6 +175,8 @@ class ShipmentCargoTrackingCalculator
             ],
             stageEtaAt: $stage === Shipment::STAGE_DEPARTED_CHINA ? $stageEtaAt : null,
             estimatedArrivalAt: $estimatedArrivalAt,
+            stageLocations: $stageLocations,
+            stageProgress: $route['stage_progress'] ?? [],
         );
 
         return [
@@ -176,6 +203,7 @@ class ShipmentCargoTrackingCalculator
             'stage_eta_at' => $stageEtaAt?->toIso8601String(),
             'estimated_arrival_at' => $estimatedArrivalAt?->toIso8601String(),
             'server_time' => $now->toIso8601String(),
+            'current_location' => $currentLocation,
             'checkpoints' => $checkpoints,
             'steps' => $steps,
             'route' => $route,
@@ -268,6 +296,12 @@ class ShipmentCargoTrackingCalculator
                 'stage_eta_at' => null,
                 'estimated_arrival_at' => null,
                 'server_time' => $now->toIso8601String(),
+                'current_location' => [
+                    'lat' => (float) $route['truck']['lat'],
+                    'lng' => (float) $route['truck']['lng'],
+                    'name' => null,
+                    'is_custom' => false,
+                ],
                 'checkpoints' => $this->buildLegacyCheckpoints(
                     stage: $stage,
                     progress: $progress,
@@ -327,6 +361,12 @@ class ShipmentCargoTrackingCalculator
                 'stage_eta_at' => null,
                 'estimated_arrival_at' => null,
                 'server_time' => $now->toIso8601String(),
+                'current_location' => [
+                    'lat' => (float) $route['truck']['lat'],
+                    'lng' => (float) $route['truck']['lng'],
+                    'name' => null,
+                    'is_custom' => false,
+                ],
                 'checkpoints' => $this->buildLegacyCheckpoints(
                     stage: Shipment::STAGE_AT_CHINA_WAREHOUSE,
                     progress: 0.0,
@@ -432,6 +472,8 @@ class ShipmentCargoTrackingCalculator
     /**
      * @param  list<array{lat: float, lng: float, t: float}>  $polyline
      * @param  array<string, ?CarbonInterface>  $timestamps
+     * @param  array<string, array{lat: float, lng: float, name: ?string}>  $stageLocations
+     * @param  array<string, float>  $stageProgress
      * @return list<array<string, mixed>>
      */
     private function buildSevenSteps(
@@ -441,15 +483,17 @@ class ShipmentCargoTrackingCalculator
         array $timestamps,
         ?CarbonInterface $stageEtaAt,
         ?CarbonInterface $estimatedArrivalAt,
+        array $stageLocations = [],
+        array $stageProgress = [],
     ): array {
         $definitions = [
-            ['key' => Shipment::STAGE_AT_CHINA_WAREHOUSE, 'position' => 0.0],
-            ['key' => Shipment::STAGE_DEPARTED_CHINA, 'position' => 0.25],
-            ['key' => Shipment::STAGE_ARRIVED_AT_BORDER, 'position' => 0.5],
-            ['key' => Shipment::STAGE_BORDER_CROSSED, 'position' => 0.55],
-            ['key' => Shipment::STAGE_EN_ROUTE_TO_DUSHANBE, 'position' => 0.72],
-            ['key' => Shipment::STAGE_SORTING, 'position' => 0.95],
-            ['key' => Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE, 'position' => 1.0],
+            ['key' => Shipment::STAGE_AT_CHINA_WAREHOUSE, 'position' => $stageProgress[Shipment::STAGE_AT_CHINA_WAREHOUSE] ?? 0.0],
+            ['key' => Shipment::STAGE_DEPARTED_CHINA, 'position' => $stageProgress[Shipment::STAGE_DEPARTED_CHINA] ?? 0.25],
+            ['key' => Shipment::STAGE_ARRIVED_AT_BORDER, 'position' => $stageProgress[Shipment::STAGE_ARRIVED_AT_BORDER] ?? 0.5],
+            ['key' => Shipment::STAGE_BORDER_CROSSED, 'position' => $stageProgress[Shipment::STAGE_BORDER_CROSSED] ?? 0.55],
+            ['key' => Shipment::STAGE_EN_ROUTE_TO_DUSHANBE, 'position' => $stageProgress[Shipment::STAGE_EN_ROUTE_TO_DUSHANBE] ?? 0.72],
+            ['key' => Shipment::STAGE_SORTING, 'position' => $stageProgress[Shipment::STAGE_SORTING] ?? 0.95],
+            ['key' => Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE, 'position' => $stageProgress[Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE] ?? 1.0],
         ];
 
         $stageOrder = array_flip(Shipment::TRACKING_STAGES);
@@ -458,7 +502,10 @@ class ShipmentCargoTrackingCalculator
         $steps = [];
         foreach ($definitions as $index => $def) {
             $key = $def['key'];
-            $coords = $this->routeWaypoints->interpolate($polyline, $def['position']);
+            $customLoc = $stageLocations[$key] ?? null;
+            $coords = $customLoc !== null
+                ? ['lat' => $customLoc['lat'], 'lng' => $customLoc['lng']]
+                : $this->routeWaypoints->interpolate($polyline, $def['position']);
 
             $eta = match ($key) {
                 Shipment::STAGE_ARRIVED_AT_BORDER => $index > $currentIndex ? $stageEtaAt?->toIso8601String() : null,
@@ -477,6 +524,7 @@ class ShipmentCargoTrackingCalculator
                 'eta' => $eta,
                 'lat' => $coords['lat'],
                 'lng' => $coords['lng'],
+                'location_name' => $customLoc['name'] ?? null,
             ];
         }
 

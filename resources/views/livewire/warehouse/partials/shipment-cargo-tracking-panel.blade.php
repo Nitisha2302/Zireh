@@ -85,7 +85,7 @@
                     <select
                         id="cargo-tracking-stage"
                         class="form-select @error('trackingStage') is-invalid @enderror"
-                        wire:model="trackingStage"
+                        wire:model.live="trackingStage"
                         @disabled(! $canConfigureTracking)
                     >
                         @foreach (\App\Models\Shipment::TRACKING_STAGES as $stageOption)
@@ -121,6 +121,141 @@
                         @disabled(! $canConfigureTracking)
                     >
                     @error('border_to_warehouse_days') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+
+                @php
+                    $stagePickerId = 'shipment-stage-picker-' . $shipment->id;
+                    $hasStageCoords = is_numeric($currentLatitude) && is_numeric($currentLongitude);
+                    $stageOsmUrl = $hasStageCoords
+                        ? \App\Services\Warehouse\CargoRouteWaypoints::openStreetMapUrl($currentLatitude, $currentLongitude)
+                        : null;
+                @endphp
+                <div
+                    class="col-12"
+                    x-data="{
+                        showLocationMap: false,
+                        toggleLocationMap() {
+                            this.showLocationMap = !this.showLocationMap;
+                            if (this.showLocationMap) {
+                                this.$nextTick(() => {
+                                    setTimeout(() => {
+                                        window.__warehousePickerMaps?.[@js($stagePickerId)]?.map?.invalidateSize();
+                                    }, 80);
+                                });
+                            }
+                        },
+                        clearStageLocation() {
+                            $wire.set('currentLatitude', '');
+                            $wire.set('currentLongitude', '');
+                            $wire.set('currentLocationName', '');
+                            window.dispatchEvent(new CustomEvent('cargo-stage-picker-sync', { detail: { lat: '', lng: '' } }));
+                        },
+                    }"
+                >
+                    <div class="p-3 rounded border bg-lighter">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div>
+                                <div class="fw-semibold small text-heading">
+                                    <i class="icon-base ti tabler-map-pin me-1"></i>{{ __('admin.stage_location_heading') }}
+                                </div>
+                                <small class="text-body-secondary">{{ __('admin.stage_location_hint') }}</small>
+                            </div>
+                            <div class="d-flex align-items-center flex-wrap gap-2">
+                                @if ($stageOsmUrl)
+                                    <a href="{{ $stageOsmUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-label-info">
+                                        <i class="icon-base ti tabler-external-link me-1"></i>{{ __('admin.view_on_openstreetmap') }}
+                                    </a>
+                                @endif
+                                @if ($canConfigureTracking)
+                                    <button
+                                        type="button"
+                                        class="btn btn-xs btn-outline-primary"
+                                        @click="toggleLocationMap()"
+                                    >
+                                        <i class="icon-base ti tabler-map me-1"></i>
+                                        <span x-text="showLocationMap ? @js(__('admin.hide_map_picker')) : @js(__('admin.pick_on_openstreetmap'))">{{ __('admin.pick_on_openstreetmap') }}</span>
+                                    </button>
+                                @endif
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-5">
+                                <label class="form-label" for="stage-location-name">{{ __('admin.stage_location_name') }}</label>
+                                <input
+                                    id="stage-location-name"
+                                    type="text"
+                                    maxlength="120"
+                                    class="form-control @error('current_location_name') is-invalid @enderror"
+                                    wire:model="currentLocationName"
+                                    placeholder="{{ __('admin.stage_location_name_placeholder') }}"
+                                    @disabled(! $canConfigureTracking)
+                                >
+                                @error('current_location_name') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label" for="stage-current-latitude">{{ __('admin.latitude') }}</label>
+                                <input
+                                    id="stage-current-latitude"
+                                    type="number"
+                                    step="any"
+                                    min="-90"
+                                    max="90"
+                                    class="form-control @error('current_latitude') is-invalid @enderror"
+                                    wire:model.live.debounce.300ms="currentLatitude"
+                                    placeholder="38.1510"
+                                    @disabled(! $canConfigureTracking)
+                                >
+                                @error('current_latitude') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label" for="stage-current-longitude">{{ __('admin.longitude') }}</label>
+                                <input
+                                    id="stage-current-longitude"
+                                    type="number"
+                                    step="any"
+                                    min="-180"
+                                    max="180"
+                                    class="form-control @error('current_longitude') is-invalid @enderror"
+                                    wire:model.live.debounce.300ms="currentLongitude"
+                                    placeholder="74.8010"
+                                    @disabled(! $canConfigureTracking)
+                                >
+                                @error('current_longitude') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                            </div>
+
+                            @if ($canConfigureTracking)
+                                <div class="col-md-1 d-flex align-items-end">
+                                    <button
+                                        type="button"
+                                        class="btn btn-label-secondary w-100"
+                                        title="{{ __('admin.clear_coordinates') }}"
+                                        @click="clearStageLocation()"
+                                    >
+                                        <i class="icon-base ti tabler-x"></i>
+                                    </button>
+                                </div>
+                            @endif
+                        </div>
+
+                        @if ($canConfigureTracking)
+                            <div class="mt-3 pt-3 border-top" x-show="showLocationMap" style="display: none;">
+                                @include('livewire.admin.warehouse.partials.coordinate-picker', [
+                                    'mapId' => $stagePickerId,
+                                    'latModel' => 'currentLatitude',
+                                    'lngModel' => 'currentLongitude',
+                                    'locationNameModel' => 'currentLocationName',
+                                    'hideLatLngInputs' => true,
+                                    'syncEvent' => 'cargo-stage-picker-sync',
+                                    'defaultLat' => \App\Services\Warehouse\CargoRouteWaypoints::BORDER_LAT,
+                                    'defaultLng' => \App\Services\Warehouse\CargoRouteWaypoints::BORDER_LNG,
+                                    'defaultLabel' => __('admin.cargo_checkpoint_tajikistan_border'),
+                                ])
+                            </div>
+                        @endif
+                    </div>
                 </div>
 
                 <div class="col-md-3">

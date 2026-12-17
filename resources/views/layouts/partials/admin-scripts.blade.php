@@ -171,6 +171,7 @@
                 map: map,
                 layerGroup: window.L.layerGroup().addTo(map),
                 fitted: false,
+                routeSignature: null,
             };
             window.__cargoMapInstances[elId] = state;
         }
@@ -247,9 +248,11 @@
             }).addTo(state.layerGroup);
         }
 
-        if (!state.fitted) {
+        const routeSignature = fullLatLngs.map(pt => `${pt[0]},${pt[1]}`).join('|');
+        if (!state.fitted || state.routeSignature !== routeSignature) {
             state.map.fitBounds(window.L.latLngBounds(fullLatLngs), { padding: [24, 24] });
             state.fitted = true;
+            state.routeSignature = routeSignature;
         }
         setTimeout(() => state.map.invalidateSize(), 60);
     };

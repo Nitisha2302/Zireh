@@ -1267,4 +1267,10 @@ return [
     'location_not_found' => 'No matching location found on OpenStreetMap.',
     'map_search_failed' => 'Could not search OpenStreetMap right now. Click the map or enter coordinates manually.',
     'view_on_openstreetmap' => 'View on OpenStreetMap',
+    'stage_location_heading' => 'Stage Arrival Location',
+    'stage_location_hint' => 'Optional: set where the shipment arrived for the selected stage to update the truck pin and route track on OpenStreetMap.',
+    'stage_location_name' => 'Location Name (Optional)',
+    'stage_location_name_placeholder' => 'e.g. Urumqi, Kashgar, Kulma Border',
+    'pick_on_openstreetmap' => 'Pick on OpenStreetMap',
+    'hide_map_picker' => 'Hide Map',
 ];

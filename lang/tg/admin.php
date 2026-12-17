@@ -1240,4 +1240,10 @@ return [
     'location_not_found' => 'Макон дар OpenStreetMap ёфт нашуд.',
     'map_search_failed' => 'Ҷустуҷӯ дар OpenStreetMap анҷом наёфт. Дар харита пахш кунед ё координатаҳоро дастӣ ворид кунед.',
     'view_on_openstreetmap' => 'Дар OpenStreetMap кушодан',
+    'stage_location_heading' => 'Ҷойгиршавии расидани марҳила',
+    'stage_location_hint' => 'Ихтиёрӣ: барои навсозии хатсайр ва нишонаи мошин дар харита нуқтаи расидани борро дар OpenStreetMap муайян кунед.',
+    'stage_location_name' => 'Номи макон (ихтиёрӣ)',
+    'stage_location_name_placeholder' => 'масалан: Урумчи, Қашғар, Сарҳади Қулма',
+    'pick_on_openstreetmap' => 'Интихоб дар OpenStreetMap',
+    'hide_map_picker' => 'Пинҳон кардани харита',
 ];

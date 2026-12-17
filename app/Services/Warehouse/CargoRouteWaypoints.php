@@ -4,6 +4,7 @@ namespace App\Services\Warehouse;
 
 use App\Models\ChinaWarehouse;
 use App\Models\CustomerOrder;
+use App\Models\Shipment;
 use App\Models\Warehouse;
 
 class CargoRouteWaypoints
@@ -54,6 +55,7 @@ class CargoRouteWaypoints
     /**
      * Build normalized route geometry, checkpoint pins, and interpolated truck coordinate.
      *
+     * @param  array<string, array{lat: float, lng: float, name: ?string}>  $stageLocations
      * @return array<string, mixed>
      */
     public function buildForProgress(
@@ -61,50 +63,108 @@ class CargoRouteWaypoints
         ?ChinaWarehouse $chinaWarehouse = null,
         ?Warehouse $destinationWarehouse = null,
         ?string $locale = null,
+        array $stageLocations = [],
     ): array {
+        $s1 = $stageLocations[Shipment::STAGE_AT_CHINA_WAREHOUSE] ?? null;
+        $s2 = $stageLocations[Shipment::STAGE_DEPARTED_CHINA] ?? null;
+        $s3 = $stageLocations[Shipment::STAGE_ARRIVED_AT_BORDER] ?? null;
+        $s4 = $stageLocations[Shipment::STAGE_BORDER_CROSSED] ?? null;
+        $s5 = $stageLocations[Shipment::STAGE_EN_ROUTE_TO_DUSHANBE] ?? null;
+        $s6 = $stageLocations[Shipment::STAGE_SORTING] ?? null;
+        $s7 = $stageLocations[Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE] ?? null;
+
         $chinaWarehouse ??= ChinaWarehouse::defaultActive();
-        $originCoords = $chinaWarehouse?->coordinates() ?? [
+        $defaultOriginCoords = $chinaWarehouse?->coordinates() ?? [
             'lat' => ChinaWarehouse::DEFAULT_LATITUDE,
             'lng' => ChinaWarehouse::DEFAULT_LONGITUDE,
         ];
 
-        $destLat = $destinationWarehouse?->latitude !== null
-            ? (float) $destinationWarehouse->latitude
-            : self::DUSHANBE_LAT;
-        $destLng = $destinationWarehouse?->longitude !== null
-            ? (float) $destinationWarehouse->longitude
-            : self::DUSHANBE_LNG;
+        $originCoords = $s1 !== null
+            ? ['lat' => round((float) $s1['lat'], 7), 'lng' => round((float) $s1['lng'], 7)]
+            : $defaultOriginCoords;
 
-        // Build Leg 1: China Warehouse (t = 0.00) -> Tajikistan Border (t = 0.50)
+        $borderCoords = $s3 !== null
+            ? ['lat' => round((float) $s3['lat'], 7), 'lng' => round((float) $s3['lng'], 7)]
+            : ['lat' => self::BORDER_LAT, 'lng' => self::BORDER_LNG];
+
+        $borderCrossedCoords = $s4 !== null
+            ? ['lat' => round((float) $s4['lat'], 7), 'lng' => round((float) $s4['lng'], 7)]
+            : ['lat' => self::BORDER_CROSSED_LAT, 'lng' => self::BORDER_CROSSED_LNG];
+
+        $sortingCoords = $s6 !== null
+            ? ['lat' => round((float) $s6['lat'], 7), 'lng' => round((float) $s6['lng'], 7)]
+            : ['lat' => self::SORTING_LAT, 'lng' => self::SORTING_LNG];
+
+        $destLat = $s7 !== null
+            ? (float) $s7['lat']
+            : ($destinationWarehouse?->latitude !== null
+                ? (float) $destinationWarehouse->latitude
+                : self::DUSHANBE_LAT);
+        $destLng = $s7 !== null
+            ? (float) $s7['lng']
+            : ($destinationWarehouse?->longitude !== null
+                ? (float) $destinationWarehouse->longitude
+                : self::DUSHANBE_LNG);
+
+        // Build Leg 1: China Warehouse (t = 0.00) -> [Optional Stage 2 Stop] -> Tajikistan Border (t = 0.50)
+        $corridor1 = array_values(array_filter(
+            self::CHINA_CORRIDOR,
+            fn (array $wp): bool => $wp['lng'] < ($originCoords['lng'] - 1.5) && $wp['lng'] > ($borderCoords['lng'] + 0.5)
+        ));
+
         $leg1Raw = [$originCoords];
-        foreach (self::CHINA_CORRIDOR as $wp) {
-            if ($wp['lng'] < ($originCoords['lng'] - 1.5) && $wp['lng'] > self::BORDER_LNG + 0.5) {
-                $leg1Raw[] = $wp;
-            }
+        $s2Index = null;
+        if ($s2 !== null) {
+            $s2Coords = ['lat' => round((float) $s2['lat'], 7), 'lng' => round((float) $s2['lng'], 7)];
+            $beforeS2 = array_values(array_filter($corridor1, fn (array $wp): bool => $wp['lng'] > ($s2Coords['lng'] + 0.5)));
+            $afterS2 = array_values(array_filter($corridor1, fn (array $wp): bool => $wp['lng'] < ($s2Coords['lng'] - 0.5)));
+
+            $leg1Raw = array_merge($leg1Raw, $beforeS2);
+            $s2Index = count($leg1Raw);
+            $leg1Raw[] = $s2Coords;
+            $leg1Raw = array_merge($leg1Raw, $afterS2);
+        } else {
+            $leg1Raw = array_merge($leg1Raw, $corridor1);
         }
-        $leg1Raw[] = ['lat' => self::BORDER_LAT, 'lng' => self::BORDER_LNG];
+        $leg1Raw[] = $borderCoords;
 
         $leg1Points = $this->assignNormalizedRange($leg1Raw, 0.0, 0.50);
 
         // Border crossed exit inside Tajikistan (t = 0.55)
         $borderCrossedPoint = [
-            'lat' => self::BORDER_CROSSED_LAT,
-            'lng' => self::BORDER_CROSSED_LNG,
+            'lat' => $borderCrossedCoords['lat'],
+            'lng' => $borderCrossedCoords['lng'],
             't' => 0.55,
         ];
 
-        // Leg 2: Crossed border (t = 0.55) -> Sorting Hub (t = 0.95)
-        $leg2Raw = [
-            ['lat' => self::BORDER_CROSSED_LAT, 'lng' => self::BORDER_CROSSED_LNG],
-            ...self::TAJIKISTAN_CORRIDOR,
-            ['lat' => self::SORTING_LAT, 'lng' => self::SORTING_LNG],
-        ];
+        // Leg 2: Crossed border (t = 0.55) -> [Optional Stage 5 Stop] -> Sorting Hub (t = 0.95)
+        $corridor2 = array_values(array_filter(
+            self::TAJIKISTAN_CORRIDOR,
+            fn (array $wp): bool => $wp['lng'] < ($borderCrossedCoords['lng'] - 0.2) && $wp['lng'] > ($sortingCoords['lng'] + 0.1)
+        ));
+
+        $leg2Raw = [$borderCrossedCoords];
+        $s5Index = null;
+        if ($s5 !== null) {
+            $s5Coords = ['lat' => round((float) $s5['lat'], 7), 'lng' => round((float) $s5['lng'], 7)];
+            $beforeS5 = array_values(array_filter($corridor2, fn (array $wp): bool => $wp['lng'] > ($s5Coords['lng'] + 0.2)));
+            $afterS5 = array_values(array_filter($corridor2, fn (array $wp): bool => $wp['lng'] < ($s5Coords['lng'] - 0.2)));
+
+            $leg2Raw = array_merge($leg2Raw, $beforeS5);
+            $s5Index = count($leg2Raw);
+            $leg2Raw[] = $s5Coords;
+            $leg2Raw = array_merge($leg2Raw, $afterS5);
+        } else {
+            $leg2Raw = array_merge($leg2Raw, $corridor2);
+        }
+        $leg2Raw[] = $sortingCoords;
+
         $leg2Points = $this->assignNormalizedRange($leg2Raw, 0.55, 0.95);
 
         // Final pin: Arrived at destination warehouse (t = 1.00)
         $destinationPoint = [
-            'lat' => round($destLat, 6),
-            'lng' => round($destLng, 6),
+            'lat' => round($destLat, 7),
+            'lng' => round($destLng, 7),
             't' => 1.0,
         ];
 
@@ -116,44 +176,88 @@ class CargoRouteWaypoints
             [$destinationPoint]
         );
 
+        $stageProgress = [
+            Shipment::STAGE_AT_CHINA_WAREHOUSE => 0.0,
+            Shipment::STAGE_DEPARTED_CHINA => $s2Index !== null ? $leg1Points[$s2Index]['t'] : 0.25,
+            Shipment::STAGE_ARRIVED_AT_BORDER => 0.5,
+            Shipment::STAGE_BORDER_CROSSED => 0.55,
+            Shipment::STAGE_EN_ROUTE_TO_DUSHANBE => $s5Index !== null ? $leg2Points[$s5Index]['t'] : 0.72,
+            Shipment::STAGE_SORTING => 0.95,
+            Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => 1.0,
+        ];
+
         $clampedProgress = max(0.0, min(1.0, $progress));
         $truck = $this->interpolate($polyline, $clampedProgress);
 
         $pins = [
             [
                 'key' => 'china_warehouse',
-                'label' => __('admin.cargo_checkpoint_china_warehouse', [], $locale),
+                'label' => $s1['name'] ?? __('admin.cargo_checkpoint_china_warehouse', [], $locale),
                 'lat' => $leg1Points[0]['lat'],
                 'lng' => $leg1Points[0]['lng'],
                 't' => 0.0,
             ],
-            [
-                'key' => 'tajikistan_border',
-                'label' => __('admin.cargo_checkpoint_tajikistan_border', [], $locale),
-                'lat' => self::BORDER_LAT,
-                'lng' => self::BORDER_LNG,
-                't' => 0.5,
-            ],
-            [
-                'key' => 'sorting',
-                'label' => __('admin.cargo_stage_sorting', [], $locale),
-                'lat' => self::SORTING_LAT,
-                'lng' => self::SORTING_LNG,
-                't' => 0.95,
-            ],
-            [
-                'key' => 'tajikistan_warehouse',
-                'label' => $destinationWarehouse?->warehouse_name ?: __('admin.cargo_checkpoint_tajikistan_warehouse', [], $locale),
-                'lat' => $destinationPoint['lat'],
-                'lng' => $destinationPoint['lng'],
-                't' => 1.0,
-            ],
+        ];
+
+        if ($s2Index !== null) {
+            $pins[] = [
+                'key' => Shipment::STAGE_DEPARTED_CHINA,
+                'label' => $s2['name'] ?? Shipment::stageLabel(Shipment::STAGE_DEPARTED_CHINA, $locale),
+                'lat' => $leg1Points[$s2Index]['lat'],
+                'lng' => $leg1Points[$s2Index]['lng'],
+                't' => $stageProgress[Shipment::STAGE_DEPARTED_CHINA],
+            ];
+        }
+
+        $pins[] = [
+            'key' => 'tajikistan_border',
+            'label' => $s3['name'] ?? __('admin.cargo_checkpoint_tajikistan_border', [], $locale),
+            'lat' => $borderCoords['lat'],
+            'lng' => $borderCoords['lng'],
+            't' => 0.5,
+        ];
+
+        if ($s4 !== null) {
+            $pins[] = [
+                'key' => Shipment::STAGE_BORDER_CROSSED,
+                'label' => $s4['name'] ?? Shipment::stageLabel(Shipment::STAGE_BORDER_CROSSED, $locale),
+                'lat' => $borderCrossedPoint['lat'],
+                'lng' => $borderCrossedPoint['lng'],
+                't' => 0.55,
+            ];
+        }
+
+        if ($s5Index !== null) {
+            $pins[] = [
+                'key' => Shipment::STAGE_EN_ROUTE_TO_DUSHANBE,
+                'label' => $s5['name'] ?? Shipment::stageLabel(Shipment::STAGE_EN_ROUTE_TO_DUSHANBE, $locale),
+                'lat' => $leg2Points[$s5Index]['lat'],
+                'lng' => $leg2Points[$s5Index]['lng'],
+                't' => $stageProgress[Shipment::STAGE_EN_ROUTE_TO_DUSHANBE],
+            ];
+        }
+
+        $pins[] = [
+            'key' => 'sorting',
+            'label' => $s6['name'] ?? __('admin.cargo_stage_sorting', [], $locale),
+            'lat' => $sortingCoords['lat'],
+            'lng' => $sortingCoords['lng'],
+            't' => 0.95,
+        ];
+
+        $pins[] = [
+            'key' => 'tajikistan_warehouse',
+            'label' => $s7['name'] ?? ($destinationWarehouse?->warehouse_name ?: __('admin.cargo_checkpoint_tajikistan_warehouse', [], $locale)),
+            'lat' => $destinationPoint['lat'],
+            'lng' => $destinationPoint['lng'],
+            't' => 1.0,
         ];
 
         return [
             'polyline' => $polyline,
             'pins' => $pins,
             'truck' => $truck,
+            'stage_progress' => $stageProgress,
         ];
     }
 
@@ -257,8 +361,8 @@ class CargoRouteWaypoints
         for ($i = 0; $i < $count; $i++) {
             $ratio = $totalDist > 0 ? ($cumulative[$i] / $totalDist) : ($i / ($count - 1));
             $result[] = [
-                'lat' => round((float) $points[$i]['lat'], 6),
-                'lng' => round((float) $points[$i]['lng'], 6),
+                'lat' => round((float) $points[$i]['lat'], 7),
+                'lng' => round((float) $points[$i]['lng'], 7),
                 't' => round($startT + (($endT - $startT) * $ratio), 5),
             ];
         }

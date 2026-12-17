@@ -59,6 +59,10 @@ class Shipment extends Model
         'en_route_to_dushanbe_at',
         'sorting_at',
         'tajikistan_arrived_at',
+        'current_latitude',
+        'current_longitude',
+        'current_location_name',
+        'stage_locations',
         'notes',
         'created_by_admin_id',
         'received_in_tajikistan_at',
@@ -77,6 +81,9 @@ class Shipment extends Model
             'sorting_at' => 'datetime',
             'tajikistan_arrived_at' => 'datetime',
             'received_in_tajikistan_at' => 'datetime',
+            'current_latitude' => 'decimal:7',
+            'current_longitude' => 'decimal:7',
+            'stage_locations' => 'array',
         ];
     }
 
@@ -156,6 +163,62 @@ class Shipment extends Model
             self::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE => 'bg-label-success',
             default => 'bg-label-secondary',
         };
+    }
+
+    /**
+     * Resolve the custom coordinates recorded for a specific transportation stage, if any.
+     *
+     * @return array{lat: float, lng: float, name: ?string}|null
+     */
+    public function stageLocation(string $stage): ?array
+    {
+        $locations = is_array($this->stage_locations) ? $this->stage_locations : [];
+        $entry = $locations[$stage] ?? null;
+
+        if (is_array($entry) && is_numeric($entry['lat'] ?? null) && is_numeric($entry['lng'] ?? null)) {
+            $name = isset($entry['name']) && trim((string) $entry['name']) !== ''
+                ? trim((string) $entry['name'])
+                : null;
+
+            return [
+                'lat' => round((float) $entry['lat'], 7),
+                'lng' => round((float) $entry['lng'], 7),
+                'name' => $name,
+            ];
+        }
+
+        if ($this->effectiveTrackingStage() === $stage
+            && $this->current_latitude !== null
+            && $this->current_longitude !== null) {
+            $name = $this->current_location_name !== null && trim((string) $this->current_location_name) !== ''
+                ? trim((string) $this->current_location_name)
+                : null;
+
+            return [
+                'lat' => round((float) $this->current_latitude, 7),
+                'lng' => round((float) $this->current_longitude, 7),
+                'name' => $name,
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, array{lat: float, lng: float, name: ?string}>
+     */
+    public function normalizedStageLocations(): array
+    {
+        $normalized = [];
+
+        foreach (self::TRACKING_STAGES as $stage) {
+            $location = $this->stageLocation($stage);
+            if ($location !== null) {
+                $normalized[$stage] = $location;
+            }
+        }
+
+        return $normalized;
     }
 
     /**

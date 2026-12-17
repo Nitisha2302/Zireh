@@ -2,7 +2,27 @@
     $mapId = $mapElementId ?? ('cargo-map-' . ($tracking['shipment_id'] ?? uniqid()));
     $steps = $tracking['steps'] ?? [];
     $overallProgress = (float) ($tracking['progress'] ?? 0);
+    $currentLocation = $tracking['current_location'] ?? null;
+    $customLocationOsmUrl = is_array($currentLocation) && ! empty($currentLocation['is_custom'])
+        ? \App\Services\Warehouse\CargoRouteWaypoints::openStreetMapUrl($currentLocation['lat'], $currentLocation['lng'])
+        : null;
 @endphp
+
+@if ($customLocationOsmUrl)
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 px-2 py-1 rounded border bg-light small">
+        <div>
+            <i class="icon-base ti tabler-map-pin text-primary me-1"></i>
+            <span class="fw-semibold">{{ __('admin.stage_location_heading') }}:</span>
+            <span>{{ $currentLocation['name'] ?: $tracking['stage_label'] }}</span>
+            <span class="font-monospace text-body-secondary ms-1">
+                ({{ number_format((float) $currentLocation['lat'], 4) }}, {{ number_format((float) $currentLocation['lng'], 4) }})
+            </span>
+        </div>
+        <a href="{{ $customLocationOsmUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-label-info">
+            <i class="icon-base ti tabler-external-link me-1"></i>{{ __('admin.view_on_openstreetmap') }}
+        </a>
+    </div>
+@endif
 
 <div class="mb-3" wire:ignore>
     <div id="{{ $mapId }}" class="cargo-route-map-canvas border"></div>
@@ -29,6 +49,11 @@
                         </span>
                     </div>
                     <div class="text-body-secondary" style="font-size: 0.72rem;">
+                        @if (! empty($step['location_name']))
+                            <div class="text-primary fw-medium text-truncate">
+                                <i class="icon-base ti tabler-map-pin me-1"></i>{{ $step['location_name'] }}
+                            </div>
+                        @endif
                         @if (! empty($step['date']))
                             {{ \Carbon\Carbon::parse($step['date'])->translatedFormat('d M Y H:i') }}
                         @elseif (! empty($step['eta']))

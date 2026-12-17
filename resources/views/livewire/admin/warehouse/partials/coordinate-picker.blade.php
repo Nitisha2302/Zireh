@@ -8,6 +8,9 @@
     $currentLat = $currentLat ?? '';
     $currentLng = $currentLng ?? '';
     $readonly = (bool) ($readonly ?? false);
+    $hideLatLngInputs = (bool) ($hideLatLngInputs ?? false);
+    $syncEvent = $syncEvent ?? null;
+    $locationNameModel = $locationNameModel ?? null;
     $hasStaticCoords = is_numeric($currentLat) && is_numeric($currentLng);
     $staticOsmUrl = $hasStaticCoords
         ? \App\Services\Warehouse\CargoRouteWaypoints::openStreetMapUrl($currentLat, $currentLng)
@@ -54,6 +57,25 @@
                     this.currentLng = val ?? '';
                     this.syncFromInputs($wire.get(@js($latModel)), val);
                 });
+
+                @if ($syncEvent)
+                    window.addEventListener(@js($syncEvent), (event) => {
+                        const detail = event.detail || {};
+                        const nextLat = detail.lat ?? '';
+                        const nextLng = detail.lng ?? '';
+                        this.currentLat = nextLat === null ? '' : String(nextLat);
+                        this.currentLng = nextLng === null ? '' : String(nextLng);
+                        this.searchError = '';
+                        this.searchResultLabel = '';
+                        if (this.mapInstance) {
+                            if (this.currentLat !== '' && this.currentLng !== '' && !isNaN(Number(this.currentLat)) && !isNaN(Number(this.currentLng))) {
+                                this.mapInstance.setPosition(this.currentLat, this.currentLng, true);
+                            } else {
+                                this.mapInstance.clearPosition();
+                            }
+                        }
+                    });
+                @endif
             }
         },
         syncFromInputs(lat, lng) {
@@ -94,6 +116,15 @@
                 this.searchResultLabel = hit.displayName;
                 $wire.set(@js($latModel), this.currentLat);
                 $wire.set(@js($lngModel), this.currentLng);
+                @if ($locationNameModel)
+                    const currentNameVal = String($wire.get(@js($locationNameModel)) || '').trim();
+                    if (!currentNameVal && hit.displayName) {
+                        const shortName = String(hit.displayName).split(',')[0].trim().slice(0, 120);
+                        if (shortName) {
+                            $wire.set(@js($locationNameModel), shortName);
+                        }
+                    }
+                @endif
                 if (this.mapInstance) {
                     this.mapInstance.setPosition(hit.lat, hit.lng, true);
                 }
@@ -121,6 +152,9 @@
             this.searchResultLabel = '';
             $wire.set(@js($latModel), '');
             $wire.set(@js($lngModel), '');
+            @if ($locationNameModel)
+                $wire.set(@js($locationNameModel), '');
+            @endif
             if (this.mapInstance) {
                 this.mapInstance.clearPosition();
             }
@@ -128,36 +162,38 @@
     }"
 >
     @if (! $readonly)
-        <div class="row g-3 mb-3">
-            <div class="col-md-6">
-                <label class="form-label" for="{{ $mapId }}-lat">{{ __('admin.latitude') }}</label>
-                <input
-                    id="{{ $mapId }}-lat"
-                    type="number"
-                    step="any"
-                    min="-90"
-                    max="90"
-                    wire:model.live.debounce.300ms="{{ $latModel }}"
-                    class="form-control @error($latModel) is-invalid @enderror"
-                    placeholder="{{ __('admin.latitude_placeholder', ['example' => $defaultLat]) }}"
-                >
-                @error($latModel) <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+        @if (! $hideLatLngInputs)
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="{{ $mapId }}-lat">{{ __('admin.latitude') }}</label>
+                    <input
+                        id="{{ $mapId }}-lat"
+                        type="number"
+                        step="any"
+                        min="-90"
+                        max="90"
+                        wire:model.live.debounce.300ms="{{ $latModel }}"
+                        class="form-control @error($latModel) is-invalid @enderror"
+                        placeholder="{{ __('admin.latitude_placeholder', ['example' => $defaultLat]) }}"
+                    >
+                    @error($latModel) <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="{{ $mapId }}-lng">{{ __('admin.longitude') }}</label>
+                    <input
+                        id="{{ $mapId }}-lng"
+                        type="number"
+                        step="any"
+                        min="-180"
+                        max="180"
+                        wire:model.live.debounce.300ms="{{ $lngModel }}"
+                        class="form-control @error($lngModel) is-invalid @enderror"
+                        placeholder="{{ __('admin.longitude_placeholder', ['example' => $defaultLng]) }}"
+                    >
+                    @error($lngModel) <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+                </div>
             </div>
-            <div class="col-md-6">
-                <label class="form-label" for="{{ $mapId }}-lng">{{ __('admin.longitude') }}</label>
-                <input
-                    id="{{ $mapId }}-lng"
-                    type="number"
-                    step="any"
-                    min="-180"
-                    max="180"
-                    wire:model.live.debounce.300ms="{{ $lngModel }}"
-                    class="form-control @error($lngModel) is-invalid @enderror"
-                    placeholder="{{ __('admin.longitude_placeholder', ['example' => $defaultLng]) }}"
-                >
-                @error($lngModel) <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
-            </div>
-        </div>
+        @endif
 
         <div class="mb-2">
             <div class="input-group input-group-sm">

@@ -440,6 +440,9 @@ class ShipmentService
             'en_route_to_dushanbe_at' => $data['en_route_to_dushanbe_at'] ?? null,
             'sorting_at' => $data['sorting_at'] ?? null,
             'tajikistan_arrived_at' => $data['tajikistan_arrived_at'] ?? null,
+            'current_latitude' => $data['current_latitude'] ?? null,
+            'current_longitude' => $data['current_longitude'] ?? null,
+            'current_location_name' => $data['current_location_name'] ?? null,
         ], [
             'tracking_stage' => ['required', 'string', Rule::in(Shipment::TRACKING_STAGES)],
             'china_to_border_days' => ['required', 'integer', 'min:1', 'max:365'],
@@ -450,6 +453,9 @@ class ShipmentService
             'en_route_to_dushanbe_at' => ['nullable', 'date'],
             'sorting_at' => ['nullable', 'date'],
             'tajikistan_arrived_at' => ['nullable', 'date'],
+            'current_latitude' => ['nullable', 'numeric', 'between:-90,90', 'required_with:current_longitude'],
+            'current_longitude' => ['nullable', 'numeric', 'between:-180,180', 'required_with:current_latitude'],
+            'current_location_name' => ['nullable', 'string', 'max:120'],
         ])->validate();
 
         $chinaDepartedAt = array_key_exists('china_departed_at', $data)
@@ -497,6 +503,46 @@ class ShipmentService
         $mappedOrderStatusCode = $this->orderStatusCodeForTrackingStage($trackingStage, $shipment->status);
         $targetStatus = $this->resolveValidStatus($mappedOrderStatusCode);
 
+        $stageLocations = is_array($shipment->stage_locations) ? $shipment->stage_locations : [];
+        $hasLocationKeys = array_key_exists('current_latitude', $data)
+            || array_key_exists('current_longitude', $data)
+            || array_key_exists('clear_stage_location', $data);
+        $clearLocation = (bool) ($data['clear_stage_location'] ?? false);
+        $rawLat = $data['current_latitude'] ?? null;
+        $rawLng = $data['current_longitude'] ?? null;
+        $rawLocationName = isset($data['current_location_name']) && trim((string) $data['current_location_name']) !== ''
+            ? trim((string) $data['current_location_name'])
+            : null;
+
+        if (! $clearLocation && $rawLat !== null && $rawLat !== '' && $rawLng !== null && $rawLng !== '') {
+            $resolvedLat = round((float) $rawLat, 7);
+            $resolvedLng = round((float) $rawLng, 7);
+            $resolvedLocationName = $rawLocationName;
+
+            $stageLocations[$trackingStage] = [
+                'lat' => $resolvedLat,
+                'lng' => $resolvedLng,
+                'name' => $resolvedLocationName,
+                'updated_at' => $now->toIso8601String(),
+            ];
+        } elseif ($hasLocationKeys) {
+            unset($stageLocations[$trackingStage]);
+            $resolvedLat = null;
+            $resolvedLng = null;
+            $resolvedLocationName = null;
+        } else {
+            $existingForStage = $stageLocations[$trackingStage] ?? null;
+            $resolvedLat = is_array($existingForStage) && is_numeric($existingForStage['lat'] ?? null)
+                ? round((float) $existingForStage['lat'], 7)
+                : null;
+            $resolvedLng = is_array($existingForStage) && is_numeric($existingForStage['lng'] ?? null)
+                ? round((float) $existingForStage['lng'], 7)
+                : null;
+            $resolvedLocationName = is_array($existingForStage) && isset($existingForStage['name']) && trim((string) $existingForStage['name']) !== ''
+                ? trim((string) $existingForStage['name'])
+                : null;
+        }
+
         return DB::transaction(function () use (
             $shipment,
             $admin,
@@ -509,6 +555,10 @@ class ShipmentService
             $enRouteToDushanbeAt,
             $sortingAt,
             $tajikistanArrivedAt,
+            $resolvedLat,
+            $resolvedLng,
+            $resolvedLocationName,
+            $stageLocations,
             $targetStatus
         ): Shipment {
             $isArrivedTj = $trackingStage === Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE;
@@ -524,6 +574,10 @@ class ShipmentService
                 'en_route_to_dushanbe_at' => $enRouteToDushanbeAt,
                 'sorting_at' => $sortingAt,
                 'tajikistan_arrived_at' => $isArrivedTj ? $tajikistanArrivedAt : null,
+                'current_latitude' => $resolvedLat,
+                'current_longitude' => $resolvedLng,
+                'current_location_name' => $resolvedLocationName,
+                'stage_locations' => $stageLocations !== [] ? $stageLocations : null,
                 'received_in_tajikistan_at' => $isArrivedTj
                     ? ($shipment->received_in_tajikistan_at ?? $tajikistanArrivedAt)
                     : null,
@@ -536,19 +590,32 @@ class ShipmentService
                 ->where('status', '!=', OrderStatus::CODE_CANCELLED)
                 ->get();
 
+            $locationSuffix = $resolvedLat !== null && $resolvedLng !== null
+                ? sprintf(
+                    ' @ %s%s, %s',
+                    $resolvedLocationName ? $resolvedLocationName.' (' : '',
+                    $resolvedLat,
+                    $resolvedLng.($resolvedLocationName ? ')' : '')
+                )
+                : '';
+
             $this->auditLogger->withContext(
                 OrderStatusHistory::SOURCE_MANUAL,
                 $admin,
                 sprintf(
-                    'Shipment %s cargo tracking updated (%s)',
+                    'Shipment %s cargo tracking updated (%s%s)',
                     $shipment->shipment_code,
-                    Shipment::stageLabel($trackingStage, 'en')
+                    Shipment::stageLabel($trackingStage, 'en'),
+                    $locationSuffix
                 ),
-                [
+                array_filter([
                     'shipment_id' => $shipment->id,
                     'shipment_code' => $shipment->shipment_code,
                     'tracking_stage' => $trackingStage,
-                ],
+                    'current_latitude' => $resolvedLat,
+                    'current_longitude' => $resolvedLng,
+                    'current_location_name' => $resolvedLocationName,
+                ], fn (mixed $v): bool => $v !== null),
                 function () use ($orders, $targetStatus): void {
                     foreach ($orders as $order) {
                         if ($order->status !== $targetStatus->code) {
@@ -578,6 +645,7 @@ class ShipmentService
 
         return DB::transaction(function () use ($shipment, $admin, $status): Shipment {
             $now = now();
+            $finalStageLoc = $shipment->stageLocation(Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE);
 
             $shipment->update([
                 'status' => $status->code,
@@ -588,6 +656,9 @@ class ShipmentService
                 'en_route_to_dushanbe_at' => $shipment->en_route_to_dushanbe_at ?? $now,
                 'sorting_at' => $shipment->sorting_at ?? $now,
                 'tajikistan_arrived_at' => $shipment->tajikistan_arrived_at ?? $now,
+                'current_latitude' => $finalStageLoc['lat'] ?? null,
+                'current_longitude' => $finalStageLoc['lng'] ?? null,
+                'current_location_name' => $finalStageLoc['name'] ?? null,
                 'received_in_tajikistan_at' => $now,
                 'received_by_admin_id' => $admin->id,
             ]);

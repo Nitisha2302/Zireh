@@ -1237,4 +1237,10 @@ return [
     'location_not_found' => 'Местоположение в OpenStreetMap не найдено.',
     'map_search_failed' => 'Не удалось выполнить поиск в OpenStreetMap. Нажмите на карту или введите координаты вручную.',
     'view_on_openstreetmap' => 'Открыть в OpenStreetMap',
+    'stage_location_heading' => 'Геопозиция прибытия этапа',
+    'stage_location_hint' => 'Необязательно: укажите или выберите на OpenStreetMap место прибытия груза для этого этапа, чтобы обновить маршрут и маркер на карте.',
+    'stage_location_name' => 'Название места (необязательно)',
+    'stage_location_name_placeholder' => 'например: Урумчи, Кашгар, КПП Кульма',
+    'pick_on_openstreetmap' => 'Выбрать на OpenStreetMap',
+    'hide_map_picker' => 'Скрыть карту',
 ];

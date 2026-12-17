@@ -314,3 +314,122 @@ it('allows super admin and china warehouse to manage shipment tracking settings 
     expect($shipment->fresh()->tracking_stage)->toBe(Shipment::STAGE_ARRIVED_AT_TAJIKISTAN_WAREHOUSE)
         ->and($order->fresh()->status)->toBe(OrderStatus::CODE_ARRIVED_IN_TAJIKISTAN);
 });
+
+it('updates cargo map track, truck position, and customer api when custom lat and lng are saved with transportation stage', function () {
+    $superAdmin = createCargoTrackingAdmin(Admin::ROLE_SUPER_ADMIN);
+    $warehouse = createCargoTrackingWarehouse();
+    $customer = User::factory()->create();
+    $order = createCargoTrackingOrder($customer, $warehouse, ['platform' => 'taobao']);
+
+    $service = app(ShipmentService::class);
+    $shipment = $service->createShipment($superAdmin, [
+        'shipment_code' => 'SHP-STAGE-GEO-01',
+        'status' => OrderStatus::CODE_RECEIVED_AT_CHINA_WAREHOUSE,
+        'order_ids' => [$order->id],
+    ]);
+
+    $this->actingAs($superAdmin, 'admin');
+
+    // Stage 2 with explicit Urumqi arrival coordinates updates map polyline, pins, and truck marker.
+    Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment])
+        ->set('trackingStage', Shipment::STAGE_DEPARTED_CHINA)
+        ->set('currentLatitude', '43.8256')
+        ->set('currentLongitude', '87.6168')
+        ->set('currentLocationName', 'Urumqi Hub')
+        ->call('saveCargoTracking')
+        ->assertHasNoErrors()
+        ->assertDispatched('cargo-tracking-updated');
+
+    $shipment->refresh();
+    expect((float) $shipment->current_latitude)->toBe(43.8256)
+        ->and((float) $shipment->current_longitude)->toBe(87.6168)
+        ->and($shipment->current_location_name)->toBe('Urumqi Hub')
+        ->and($shipment->stageLocation(Shipment::STAGE_DEPARTED_CHINA))->toMatchArray([
+            'lat' => 43.8256,
+            'lng' => 87.6168,
+            'name' => 'Urumqi Hub',
+        ]);
+
+    Sanctum::actingAs($customer);
+    $apiResp = $this->getJson("/api/v1/auth/taobao/orders/{$order->id}")
+        ->assertOk()
+        ->assertJsonPath('data.cargo_tracking.current_location.name', 'Urumqi Hub')
+        ->assertJsonPath('data.cargo_tracking.current_location.is_custom', true)
+        ->assertJsonPath('data.cargo_tracking.is_moving', false);
+
+    $track = $apiResp->json('data.cargo_tracking');
+    expect((float) $track['route']['truck']['lat'])->toBe(43.8256)
+        ->and((float) $track['route']['truck']['lng'])->toBe(87.6168)
+        ->and(collect($track['route']['polyline'])->contains(
+            fn (array $pt): bool => abs((float) $pt['lat'] - 43.8256) < 0.0001 && abs((float) $pt['lng'] - 87.6168) < 0.0001
+        ))->toBeTrue();
+
+    // Switching stage in the dropdown to a stage without custom coords clears stale coordinate inputs,
+    // while retaining Stage 2 Urumqi history on the polyline.
+    $component = Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment])
+        ->set('trackingStage', Shipment::STAGE_ARRIVED_AT_BORDER)
+        ->assertSet('currentLatitude', '')
+        ->assertSet('currentLongitude', '')
+        ->assertSet('currentLocationName', '')
+        ->set('currentLatitude', '39.7010')
+        ->set('currentLongitude', '73.9280')
+        ->set('currentLocationName', 'Irkeshtam Pass')
+        ->call('saveCargoTracking')
+        ->assertHasNoErrors();
+
+    // Advance to Stage 5 (En route to Dushanbe) at Khorog and check admin order view shows arrival location.
+    $component
+        ->set('trackingStage', Shipment::STAGE_EN_ROUTE_TO_DUSHANBE)
+        ->assertSet('currentLatitude', '')
+        ->set('currentLatitude', '37.4897')
+        ->set('currentLongitude', '71.5530')
+        ->set('currentLocationName', 'Khorog Transit')
+        ->call('saveCargoTracking')
+        ->assertHasNoErrors();
+
+    $payloadAfterKhorog = $shipment->fresh()->toCargoTrackingArray('en');
+    expect((float) $payloadAfterKhorog['route']['truck']['lat'])->toBe(37.4897)
+        ->and((float) $payloadAfterKhorog['route']['truck']['lng'])->toBe(71.5530)
+        ->and(collect($payloadAfterKhorog['route']['pins'])->pluck('label')->all())
+        ->toContain('Urumqi Hub', 'Irkeshtam Pass', 'Khorog Transit');
+
+    $this->actingAs($superAdmin, 'admin')
+        ->get(route('admin.orders.show', $order))
+        ->assertOk()
+        ->assertSee('Khorog Transit')
+        ->assertSee('https://www.openstreetmap.org/?mlat=37.4897000&mlon=71.5530000#map=15/37.4897000/71.5530000');
+
+    // Selecting Stage 2 again reloads Urumqi coordinates automatically.
+    Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment->fresh()])
+        ->set('trackingStage', Shipment::STAGE_DEPARTED_CHINA)
+        ->assertSet('currentLatitude', '43.8256')
+        ->assertSet('currentLongitude', '87.6168')
+        ->assertSet('currentLocationName', 'Urumqi Hub');
+});
+
+it('validates partial or out of range cargo stage coordinates', function () {
+    $superAdmin = createCargoTrackingAdmin(Admin::ROLE_SUPER_ADMIN);
+    $warehouse = createCargoTrackingWarehouse();
+    $order = createCargoTrackingOrder(User::factory()->create(), $warehouse);
+    $shipment = app(ShipmentService::class)->createShipment($superAdmin, [
+        'shipment_code' => 'SHP-STAGE-GEO-ERR',
+        'status' => OrderStatus::CODE_SHIPPED_TO_TAJIKISTAN,
+        'order_ids' => [$order->id],
+    ]);
+
+    $this->actingAs($superAdmin, 'admin');
+
+    Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment])
+        ->set('trackingStage', Shipment::STAGE_DEPARTED_CHINA)
+        ->set('currentLatitude', '43.8256')
+        ->set('currentLongitude', '')
+        ->call('saveCargoTracking')
+        ->assertHasErrors(['current_longitude']);
+
+    Livewire::test(AdminShipmentDetailPage::class, ['shipment' => $shipment])
+        ->set('trackingStage', Shipment::STAGE_DEPARTED_CHINA)
+        ->set('currentLatitude', '120.5')
+        ->set('currentLongitude', '87.6168')
+        ->call('saveCargoTracking')
+        ->assertHasErrors(['current_latitude']);
+});
